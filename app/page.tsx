@@ -220,7 +220,7 @@ export default function Home() {
           <p style={{ fontSize:"0.68rem", letterSpacing:"0.3em", color:"rgba(255,255,255,0.4)", marginBottom:"1rem" }}>— JOIN US</p>
           <h2 style={{ fontFamily:"serif", fontSize:"clamp(1.4rem,3vw,2.2rem)", color:"#fff", fontWeight:400, marginBottom:"1rem" }}>スタッフ募集中</h2>
           <p style={{ fontSize:"0.85rem", color:"rgba(255,255,255,0.6)", lineHeight:2, marginBottom:"2rem" }}>
-            週1日・3時間から。主婦・ダブルワーク・ブランク歓迎。<br />食事手当・通勤手当完備。
+            週1日・3時間から。主婦・ダブルワーク・ブランク歓迎。<br />時給1,400円〜（土日祝1,450円）・交通費支給。
           </p>
           <Link href="/recruit" style={{ border:"1px solid rgba(255,255,255,0.4)", color:"#fff", padding:"12px 36px", fontSize:"0.78rem", letterSpacing:"0.15em", textDecoration:"none" }}>
             詳細を見る

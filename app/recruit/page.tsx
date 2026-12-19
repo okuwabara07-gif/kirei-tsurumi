@@ -29,7 +29,7 @@ const ROWS: [string, string][] = [
   ["勤務日数", "週1日〜（相談OK）。土日祝のみの勤務もOK"],
   ["体制", "1日2人体制。お客様は交互に担当するので休憩が取りやすい"],
   ["応募資格", "美容師免許をお持ちの方（経験・ブランク不問）"],
-  ["待遇", "交通費支給・食事手当"],
+  ["待遇", "交通費支給・雇用保険・服装自由"],
   ["対象", "ブランク・主婦・ダブルワーク歓迎"],
   ["勤務地", `${SALON.address}（${SALON.access}）`],
 ];
@@ -51,7 +51,8 @@ function jobPostingJsonLd() {
       "<p>【仕事内容】白髪染めのカウンセリング・塗布、シャンプー（自動シャンプー台）、受付、ヘアケア商品のご案内。カット・パーマはありません。</p>" +
       `<p>【給与】時給${yen(JOB.wageWeekday)}（土日祝は${yen(JOB.wageHoliday)}）、交通費支給。試用期間3ヶ月（条件は本採用と同じ）。</p>` +
       "<p>【勤務時間】10:00〜18:00の間で3時間〜、週1日〜。土日祝のみもOK。</p>" +
-      "<p>【応募資格】美容師免許必須。経験・ブランク不問。主婦・ダブルワーク歓迎。</p>",
+      "<p>【応募資格】美容師免許必須。経験・ブランク不問。主婦・ダブルワーク歓迎。</p>" +
+      "<p>【待遇】交通費支給、雇用保険、服装自由。</p>",
     identifier: { "@type": "PropertyValue", name: SALON.name, value: "kirei-tsurumi-colorist-pt" },
     datePosted: JOB.datePosted,
     validThrough: JOB.validThrough,
@@ -79,6 +80,7 @@ function jobPostingJsonLd() {
       value: { "@type": "QuantitativeValue", minValue: JOB.wageWeekday, maxValue: JOB.wageHoliday, unitText: "HOUR" },
     },
     qualifications: "美容師免許",
+    jobBenefits: "交通費支給、雇用保険、服装自由",
     experienceRequirements: { "@type": "OccupationalExperienceRequirements", monthsOfExperience: 0 },
     workHours: "10:00〜18:00の間で3時間〜（シフト制）",
     industry: "美容業（ヘアカラー専門店）",
