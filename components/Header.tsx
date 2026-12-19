@@ -8,6 +8,7 @@ export default function Header() {
   const links = [
     { href: "/menu", label: "メニュー・料金" },
     { href: "/blog", label: "美容コラム" },
+    { href: "/homecare", label: "ホームケア比較" },
     { href: "/access", label: "アクセス" },
     { href: "/recruit", label: "採用情報" },
     { href: "/contact", label: "お問い合わせ" },
