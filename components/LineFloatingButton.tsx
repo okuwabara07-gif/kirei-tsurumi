@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 export default function LineFloatingButton() {
+  const pathname = usePathname();
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
@@ -11,6 +13,9 @@ export default function LineFloatingButton() {
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
+
+  // /shop には専用の「LINEで取り置き」ボタンがあり、商品の「選ぶ」に重なるため出さない
+  if (pathname === "/shop") return null;
 
   return (
     <a
