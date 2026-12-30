@@ -1,13 +1,13 @@
 (() => {
 "use strict";
-const FN = "https://fmpmgilgvvfezursmyic.supabase.co/functions/v1/", API = FN + "kirei-staff/api", API_R = FN + "kirei-staff-renew";
+const FN = "https://fmpmgilgvvfezursmyic.supabase.co/functions/v1/", API = FN + "kirei-staff/api", API_R = FN + "kirei-staff-renew", API_AI = FN + "kirei-staff-read";
 const $ = (s) => document.querySelector(s);
 const app = $("#app"), nav = $("#nav");
 const qs = new URLSearchParams(location.search);
 const st = qs.get("liff.state"); // LIFFの1回目の読み込みでは、指定ページがここに入る
 const DEMO = qs.get("demo");
 let page = qs.get("p") || (st && new URLSearchParams(st.replace(/^[^?]*\??/, "")).get("p")) || "home";
-let token = "", H = null, A = null, R = null, cur = null, draft = {}, brush = "ok", tFrom = "10:00", tTo = "15:00";
+let token = "", H = null, A = null, R = null, AI = [], cur = null, draft = {}, brush = "ok", tFrom = "10:00", tTo = "15:00";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const md = (d) => { const [, m, x] = d.slice(0, 10).split("-").map(Number); return `${m}月${x}日（${"日月火水木金土"[new Date(d.slice(0, 10) + "T00:00:00Z").getUTCDay()]}）`; };
@@ -22,7 +22,7 @@ function toast(m, err) { const t = $("#toast"); t.textContent = m; t.className =
 async function api(action, body = {}) {
   if (DEMO) return demoApi(action, body);
   let r;
-  try { r = await fetch(/^(r_|a_r_|a_renew|a_contract)/.test(action) ? API_R : API, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { "x-staff-session": token } : {}) }, body: JSON.stringify({ action, ...body }) }); }
+  try { r = await fetch(/^(r_|a_r_|a_renew|a_contract)/.test(action) ? API_R : /^(read|list)$/.test(action) ? API_AI : API, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { "x-staff-session": token } : {}) }, body: JSON.stringify({ action, ...body }) }); }
   catch { throw new Error("通信できませんでした。電波の良い場所でもう一度お試しください"); }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && token) { token = ""; relogin(); }
@@ -57,7 +57,7 @@ async function signin(name) {
 async function enter() { await load(); if (H.me.role === "admin" && page === "home") page = "a_home"; draw(); }
 async function load() {
   [H, R] = await Promise.all([api("home"), api("r_home")]);
-  if (H.me.role === "admin") { const [a, r] = await Promise.all([api("a_home"), api("a_r_home")]); A = a; R = r; }
+  if (H.me.role === "admin") { const [a, r, ai] = await Promise.all([api("a_home"), api("a_r_home"), api("list").catch(() => ({ readings: [] }))]); A = a; R = r; AI = ai.readings; }
   $("#who").textContent = H.me.name + "さん"; }
 
 // ── 画面の切り替え ───────────────────────
@@ -77,6 +77,17 @@ function draw() {
   const v = cur ? cur.view : page;
   app.innerHTML = views[v]();
   after[v]?.();
+}
+const aiOf = (id) => AI.find((x) => x.id === id);
+const yen = (n) => n.toLocaleString("ja-JP") + "円";
+function reading(id) {
+  const x = aiOf(id), v = x?.reading, again = (l) => (x?.read_count ?? 0) < 5 ? `<button data-do="reread" data-id="${id}">${l}</button>` : "";
+  if (x?.read_status === "running") return `<p class="sub">写真を読み取っています。少し待ってから開き直してください。</p>${again("3分たっても終わらないとき")}<p></p>`;
+  if (!v) return `<p class="sub">${x?.read_status === "failed" ? "自動で読み取れませんでした。" : "まだ読み取っていません。"}</p>${again("写真を読み取る")}<p></p>`;
+  const n = (k, t) => `<tr><th>${k}</th><td>${t}</td></tr>`;
+  return `${v.alerts.length ? `<div class="alert"><b>確認してください</b>${v.alerts.map((a) => `<p>${esc(a)}</p>`).join("")}</div>` : `<p><span class="tag t-ok">${v.receipts_sum != null ? "半券と合っています" : "半券は読み取れていません"}</span></p>`}
+<table class="num"><tbody>${n("入客", v.visitors == null ? "−" : v.visitors + "名")}${n("券売機", yen(v.sums.ticket))}${n("その他払い", yen(v.sums.other))}${n("売上（ポイント払いを除く）", yen(v.sums.all))}${v.staff.length ? n("担当", v.staff.map((s) => `${esc(s.name)} ${s.count}`).join("・")) : ""}${v.reservations != null ? n("予約表", v.reservations + "件") : ""}${v.safe_100 != null || v.safe_500 != null ? n("金庫", `100円玉 ${yen(v.safe_100 ?? 0)}・500円玉 ${yen(v.safe_500 ?? 0)}`) : ""}${v.refund ? n("ポイント返金", yen(v.refund)) : ""}${v.opened.length ? n("開封", v.opened.map(esc).join("、")) : ""}</tbody></table>
+<p class="sub">自動読み取りの参考値です。違うときは写真を正としてください。${v.unclear.length ? `読みにくい箇所：${v.unclear.map(esc).join("、")}` : ""}</p>${again("読み取り直す")}<p></p>`;
 }
 const newReports = () => A.reports.filter((r) => !r.seen_at);
 const go = (p) => { cur = null; page = p; draw(); scrollTo(0, 0); };
@@ -158,7 +169,8 @@ ${d.way === "post" && d.status === "waiting" ? `<p>お渡しした返信用封�
   },
   // ── 店側 ──
   a_report() {
-    return `<h1>営業後の報告</h1>${A.reports.map((r) => `<div class="box"><div class="head"><h3>${md(r.report_on)}</h3>${r.seen_at ? `<span class="tag t-no">確認済み</span>` : `<span class="tag t-ng">未確認</span>`}</div><p class="sub">${esc(nameOf(r.member_id))}さん　${ts(r.sent_at)}　写真${r.n}枚</p>${r.note ? `<p class="pre">${esc(r.note)}</p>` : ""}<div class="photos"></div><div class="row fit"><button data-do="ropen" data-id="${r.id}">写真を見る</button><button data-do="rdel" data-id="${r.id}">削除</button></div></div>`).join("") || "<p>まだ届いていません。</p>"}`;
+    const ym = A.today.slice(0, 7), ok = [...new Map(A.reports.filter((r) => r.report_on.startsWith(ym) && aiOf(r.id)?.reading?.visitors != null).map((r) => [r.report_on, aiOf(r.id).reading])).values()], tot = (f) => ok.reduce((a, x) => a + f(x), 0);
+    return `<h1>営業後の報告</h1>${ok.length ? `<div class="box"><h3>${mon(ym)}の合計（読み取れた${ok.length}日分）</h3><p>入客 <b>${tot((x) => x.visitors)}名</b>　売上 <b>${yen(tot((x) => x.sums.all))}</b></p><p class="sub">自動読み取りの参考値です。ポイント払いの分は含みません。</p></div>` : ""}${A.reports.map((r) => `<div class="box"><div class="head"><h3>${md(r.report_on)}</h3>${r.seen_at ? `<span class="tag t-no">確認済み</span>` : `<span class="tag t-ng">未確認</span>`}</div><p class="sub">${esc(nameOf(r.member_id))}さん　${ts(r.sent_at)}　写真${r.n}枚</p>${r.note ? `<p class="pre">${esc(r.note)}</p>` : ""}${reading(r.id)}<div class="photos"></div><div class="row fit"><button data-do="ropen" data-id="${r.id}">写真を見る</button><button data-do="rdel" data-id="${r.id}">削除</button></div></div>`).join("") || "<p>まだ届いていません。</p>"}`;
   },
   a_sign() {
     const n = nameOf(cur.member_id);
@@ -265,7 +277,8 @@ const after = {
       toast("送っています。画面を閉じないでください");
       const list = [...shots], r = await api("report_start", { report_on: d.get("report_on"), note: d.get("note"), mimes: list.map(() => "image/jpeg") });
       await Promise.all(list.map((x, i) => put(x.blob, { url: r.urls[i] })));
-      await api("report_done", { id: r.id }); clearShots(); await reload("報告を送りました。おつかれさまでした"); scrollTo(0, 0);
+      await api("report_done", { id: r.id }); api("read", { id: r.id }).catch(() => {}); clearShots(); // 読み取りは裏で進め、待たせない
+      await reload("報告を送りました。おつかれさまでした"); scrollTo(0, 0);
     });
   },
   sign() { ink = Renew.pad(app.querySelector(".pad")); },
@@ -302,6 +315,7 @@ const after = {
   a_set() { form("#fc", async (_, d) => { const r = await api("a_connect", { channel_id: d.get("channel_id"), channel_secret: d.get("channel_secret") }); await reload(`${r.name}とつながりました`); }); },
 };
 const acts = {
+  async reread(d) { toast("読み取っています。1分ほどかかることがあります"); await api("read", { id: d.id }); await reload("読み取りました"); },
   rmshot(d) { URL.revokeObjectURL(shots[d.i].url); shots.splice(d.i, 1); drawShots(); },
   async ropen(d, b) { const r = await api("a_report", { id: d.id }); A.reports.find((x) => x.id === d.id).seen_at ||= new Date().toISOString(); b.closest(".box").querySelector(".photos").innerHTML = r.urls.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="報告の写真${i + 1}"></a>`).join(""); b.remove(); },
   async rdel(d) { if (!confirm("この報告と写真を削除します。元に戻せません。よろしいですか？")) return; await api("a_report_delete", { id: d.id }); await reload("削除しました"); },
@@ -379,6 +393,7 @@ async function demoApi(a, b) {
     case "doc_uploaded": doc.status = "submitted"; doc.file_name = b.name; break;
     case "a_member": D.members.find((m) => m.id === b.id).status = b.status; return { sent: b.notify ? 1 : 0 };
     case "a_period": { const p = D.periods.find((x) => x.month === b.month); p ? Object.assign(p, { deadline: b.deadline, note: b.note, status: b.status }) : D.periods.unshift({ month: b.month, deadline: b.deadline, note: b.note, status: b.status }); break; }
+    case "list": return { readings: [{ id: "p1", read_status: "ok", read_count: 1, reading: { visitors: 14, reservations: 14, staff: [{ name: "見本 桜", count: 9 }, { name: "見本 梅子", count: 11 }], sums: { ticket: 24400, other: 12400, all: 36800 }, receipts_sum: 24400, safe_100: 2000, safe_500: 1500, refund: 0, opened: ["カラー剤 1本"], unclear: [], alerts: [] } }] };
     case "report_start": D.tmp = { id: "p" + Date.now(), member_id: me, report_on: b.report_on, note: b.note, n: b.mimes.length, sent_at: now, seen_at: null }; return { id: D.tmp.id, urls: b.mimes };
     case "report_done": D.reports.unshift(D.tmp); break;
     case "a_report": D.reports.find((r) => r.id === b.id).seen_at = now; return { urls: [D.pic, D.pic] };
