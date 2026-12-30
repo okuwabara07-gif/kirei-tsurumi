@@ -20,7 +20,7 @@ export default function PickupList() {
 
   const chip = (id: WorryId | "all", label: string) => (
     <button key={id} type="button" aria-pressed={worry === id} onClick={() => setWorry(id)}
-      style={{ minHeight: 44, padding: "0 16px", borderRadius: 22, fontSize: 16, border: "1.5px solid #8B5E6B", background: worry === id ? "#6B4650" : "#fff", color: worry === id ? "#fff" : "#5C3A45", fontWeight: worry === id ? 700 : 500 }}>{label}</button>
+      style={{ minHeight: 44, padding: "0 16px", borderRadius: 22, fontSize: 16, border: "1.5px solid #9C7E5C", background: worry === id ? "#3A302A" : "#fff", color: worry === id ? "#fff" : "#3A302A", fontWeight: worry === id ? 700 : 500 }}>{label}</button>
   );
 
   return (
@@ -36,25 +36,25 @@ export default function PickupList() {
         if (!items.length) return null;
         return (
           <section key={b.brand} style={{ marginTop: 32 }}>
-            <h2 style={{ fontFamily: "'Shippori Mincho', serif", fontSize: 22, fontWeight: 600, color: "#5C3A45", lineHeight: 1.4 }}>{b.brand}</h2>
-            <p style={{ fontSize: 16, color: "#6f625b" }}>{b.maker}</p>
+            <h2 style={{ fontFamily: "'Shippori Mincho', serif", fontSize: 22, fontWeight: 600, color: "#3A302A", lineHeight: 1.4 }}>{b.brand}</h2>
+            <p style={{ fontSize: 16, color: "#6F655D" }}>{b.maker}</p>
             <ul style={{ listStyle: "none", padding: 0, margin: "10px 0 0", display: "grid", gap: 12 }}>
               {items.map((i) => {
                 const n = qty[i.id] ?? 0;
                 return (
-                  <li key={i.id} data-item={i.id} style={{ background: "#fff", border: `1.5px solid ${n ? "#6B4650" : "#e8ddd8"}`, borderRadius: 14, padding: 16 }}>
-                    <h3 style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.45 }}>{i.name}<span style={{ fontSize: 16, fontWeight: 400, color: "#6f625b", marginLeft: 8, whiteSpace: "nowrap" }}>{i.volume}</span></h3>
-                    {i.quasiDrug && <p style={{ fontSize: 16, color: "#6B4650", fontWeight: 700 }}>医薬部外品</p>}
+                  <li key={i.id} data-item={i.id} style={{ background: "#fff", border: `1.5px solid ${n ? "#3A302A" : "#e6e1d6"}`, borderRadius: 14, padding: 16 }}>
+                    <h3 style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.45 }}>{i.name}<span style={{ fontSize: 16, fontWeight: 400, color: "#6F655D", marginLeft: 8, whiteSpace: "nowrap" }}>{i.volume}</span></h3>
+                    {i.quasiDrug && <p style={{ fontSize: 16, color: "#3A302A", fontWeight: 700 }}>医薬部外品</p>}
                     <p style={{ fontSize: 17, marginTop: 4 }}><b>こんな方に：</b>{i.target}</p>
-                    <p style={{ fontSize: 16, color: "#5b4d46" }}>{i.point}</p>
+                    <p style={{ fontSize: 16, color: "#5F544B" }}>{i.point}</p>
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10, marginTop: 10 }}>
                       <p style={{ lineHeight: 1.3 }}>
-                        <span style={{ fontSize: 16, color: "#6f625b" }}>通常 <s>{yen(i.price)}</s></span><br />
-                        <b style={{ fontSize: 26, color: "#A3283C" }}>{yen(salePrice(i.price))}</b>
+                        <span style={{ fontSize: 16, color: "#6F655D" }}>通常 <s>{yen(i.price)}</s></span><br />
+                        <b style={{ fontSize: 26, color: "#B8443A" }}>{yen(salePrice(i.price))}</b>
                       </p>
                       {n === 0 ? (
                         <button type="button" onClick={() => change(i.id, 1)} aria-label={`${i.name}を選ぶ`}
-                          style={{ minHeight: 48, minWidth: 108, borderRadius: 10, background: "#6B4650", color: "#fff", fontSize: 18, fontWeight: 700 }}>選ぶ</button>
+                          style={{ minHeight: 48, minWidth: 108, borderRadius: 10, background: "#3A302A", color: "#fff", fontSize: 18, fontWeight: 700 }}>選ぶ</button>
                       ) : (
                         <div role="group" aria-label={`${i.name}の個数`} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <button type="button" onClick={() => change(i.id, -1)} aria-label="1つ減らす" style={step}>−</button>
@@ -72,7 +72,7 @@ export default function PickupList() {
       })}
 
       {count > 0 && (
-        <div data-bar style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 60, background: "#fff", borderTop: "1px solid #dccfc9", boxShadow: "0 -4px 16px rgba(60,35,40,.12)", padding: "10px 16px calc(12px + env(safe-area-inset-bottom))" }}>
+        <div data-bar style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 60, background: "#fff", borderTop: "1px solid #e6e1d6", boxShadow: "0 -4px 16px rgba(43,38,34,.12)", padding: "10px 16px calc(12px + env(safe-area-inset-bottom))" }}>
           <div style={{ maxWidth: 720, margin: "0 auto" }}>
             <p style={{ display: "flex", justifyContent: "space-between", fontSize: 18, marginBottom: 8 }}><span>{count}点</span><b>合計 {yen(total)}（税込）</b></p>
             <a data-send href={href} style={{ display: "grid", placeItems: "center", minHeight: 54, borderRadius: 12, background: "#06793A", color: "#fff", fontSize: 19, fontWeight: 700, textDecoration: "none" }}>LINEで取り置きを頼む</a>
@@ -82,4 +82,4 @@ export default function PickupList() {
     </>
   );
 }
-const step = { width: 48, height: 48, borderRadius: 10, border: "1.5px solid #6B4650", background: "#fff", color: "#6B4650", fontSize: 24, fontWeight: 700, lineHeight: 1 } as const;
+const step = { width: 48, height: 48, borderRadius: 10, border: "1.5px solid #3A302A", background: "#fff", color: "#3A302A", fontSize: 24, fontWeight: 700, lineHeight: 1 } as const;

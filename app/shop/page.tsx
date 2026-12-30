@@ -19,11 +19,11 @@ const steps = [
 
 export default function ShopPage() {
   return (
-    <div className="shop" style={{ maxWidth: 720, margin: "0 auto", padding: "28px 16px 160px", fontSize: 18, lineHeight: 1.7, color: "#2C2018" }}>
+    <div className="shop" style={{ maxWidth: 720, margin: "0 auto", padding: "28px 16px 160px", background: "#FBF8F1", fontSize: 18, lineHeight: 1.7, color: "#2B2622" }}>
       <style>{`.shop *{box-sizing:border-box;margin:0}.shop button{border:0;font-family:inherit;cursor:pointer}`}</style>
       <JsonLd data={breadcrumbJsonLd([{ name: "ホーム", path: "/" }, { name: "ヘアケア商品", path: "/shop" }])} />
-      <h1 style={{ fontFamily: "'Shippori Mincho', serif", fontSize: 28, lineHeight: 1.4, fontWeight: 600, color: "#5C3A45" }}>ヘアケア商品</h1>
-      <p style={{ marginTop: 14, background: "#6B4650", color: "#fff", borderRadius: 12, padding: "14px 18px", fontWeight: 700, fontSize: 22, lineHeight: 1.45 }}>
+      <h1 style={{ fontFamily: "'Shippori Mincho', serif", fontSize: 28, lineHeight: 1.4, fontWeight: 600, color: "#3A302A" }}>ヘアケア商品</h1>
+      <p style={{ marginTop: 14, background: "#3A302A", color: "#fff", borderRadius: 12, padding: "14px 18px", fontWeight: 700, fontSize: 22, lineHeight: 1.45 }}>
         全品{DISCOUNT_PERCENT}%オフ
         <span style={{ display: "block", fontSize: 17, fontWeight: 500 }}>店頭でのお受け取りのみ（配送はしていません）</span>
       </p>
@@ -31,20 +31,20 @@ export default function ShopPage() {
       <ol style={{ margin: "22px 0 30px", padding: 0, listStyle: "none", display: "grid", gap: 10 }}>
         {steps.map(([t, d], i) => (
           <li key={t} style={{ display: "flex", gap: 12 }}>
-            <span aria-hidden style={{ flex: "none", width: 30, height: 30, marginTop: 1, borderRadius: 15, border: "1.5px solid #8B5E6B", color: "#6B4650", fontSize: 16, fontWeight: 700, display: "grid", placeItems: "center", lineHeight: 1 }}>{i + 1}</span>
-            <span><b>{t}</b><br /><span style={{ fontSize: 16, color: "#5b4d46" }}>{d}</span></span>
+            <span aria-hidden style={{ flex: "none", width: 30, height: 30, marginTop: 1, borderRadius: 15, border: "1.5px solid #9C7E5C", color: "#3A302A", fontSize: 16, fontWeight: 700, display: "grid", placeItems: "center", lineHeight: 1 }}>{i + 1}</span>
+            <span><b>{t}</b><br /><span style={{ fontSize: 16, color: "#5F544B" }}>{d}</span></span>
           </li>
         ))}
       </ol>
 
       <PickupList />
 
-      <section style={{ marginTop: 36, paddingTop: 20, borderTop: "1px solid #e8ddd8", fontSize: 16, color: "#5b4d46" }}>
-        <h2 style={{ fontSize: 18, fontWeight: 700, color: "#2C2018", marginBottom: 8 }}>お受け取りについて</h2>
+      <section style={{ marginTop: 36, paddingTop: 20, borderTop: "1px solid #e6e1d6", fontSize: 16, color: "#5F544B" }}>
+        <h2 style={{ fontSize: 18, fontWeight: 700, color: "#2B2622", marginBottom: 8 }}>お受け取りについて</h2>
         <p>場所：{SALON.name}（{SALON.address}）<br />{SALON.access}<br />営業時間：{SALON.hours}・{SALON.holiday}</p>
         <p style={{ marginTop: 10 }}>お支払い：現金・クレジットカード・PayPay（ご来店のとき）</p>
         <p style={{ marginTop: 10 }}>価格はすべて税込です。割引前の価格は、当店の店頭での通常価格です。在庫がない場合は、LINEでお知らせします。ほかの特典との併用は、店頭でご確認ください。</p>
-        <p style={{ marginTop: 14 }}><a href={SALON.mapLink} target="_blank" rel="noopener" style={{ color: "#6B4650", textDecoration: "underline", display: "inline-block", padding: "10px 0" }}>地図を開く</a></p>
+        <p style={{ marginTop: 14 }}><a href={SALON.mapLink} target="_blank" rel="noopener" style={{ color: "#3A302A", textDecoration: "underline", display: "inline-block", padding: "10px 0" }}>地図を開く</a></p>
       </section>
     </div>
   );
