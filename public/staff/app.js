@@ -69,15 +69,16 @@ const todoDocs = () => H.docs.filter((d) => d.status === "waiting").length + (is
 const soon = () => R.contracts.filter((c) => c.days_left != null && c.days_left <= 60 && !R.renewals.some((r) => r.member_id === c.id && ["waiting", "talk", "signed"].includes(r.status)));
 function draw() {
   const tabs = isAdmin()
-    ? [["a_home", "状況", A.members.filter((m) => m.status === "pending").length], ["a_shift", "シフト"], ["a_notice", "お知らせ"], ["a_docs", "書類", A.docs.filter((d) => d.status === "submitted").length + R.renewals.filter((r) => ["signed", "talk"].includes(r.status)).length], ["a_set", "設定"]]
-    : [["home", "ホーム"], ["shift", "シフト", openPeriods().filter((p) => !p.submitted_at).length], ["notice", "お知らせ", unread()], ["docs", "書類", todoDocs()]];
-  if (!tabs.some((t) => t[0] === page)) page = isAdmin() && tabs.some((t) => t[0] === "a_" + page) ? "a_" + page : tabs[0][0];
+    ? [["a_home", "状況", A.members.filter((m) => m.status === "pending").length], ["a_shift", "シフト"], ["a_notice", "お知らせ"], ["a_docs", "書類", A.docs.filter((d) => d.status === "submitted").length + R.renewals.filter((r) => ["signed", "talk"].includes(r.status)).length], ["a_report", "報告", newReports().length]]
+    : [["home", "ホーム"], ["shift", "シフト", openPeriods().filter((p) => !p.submitted_at).length], ["notice", "お知らせ", unread()], ["report", "報告"], ["docs", "書類", todoDocs()]];
+  if (page !== "a_set" && !tabs.some((t) => t[0] === page)) page = isAdmin() && tabs.some((t) => t[0] === "a_" + page) ? "a_" + page : tabs[0][0];
   nav.hidden = false;
   nav.innerHTML = tabs.map(([k, l, n]) => `<button data-go="${k}" ${k === page ? 'aria-current="page"' : ""}>${l}${n ? `<em>${n}</em>` : ""}</button>`).join("");
   const v = cur ? cur.view : page;
   app.innerHTML = views[v]();
   after[v]?.();
 }
+const newReports = () => A.reports.filter((r) => !r.seen_at);
 const go = (p) => { cur = null; page = p; draw(); scrollTo(0, 0); };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-go],[data-do]");
@@ -103,7 +104,7 @@ const views = {
       ...todoRenew().map((x) => `<div class="box"><h3>契約の更新</h3><p>期限：${md(x.due_on)}</p>${x.way === "screen" ? `<button class="main" data-do="renew" data-id="${x.id}">読んで署名する</button>` : `<button class="wide" data-go="docs">案内を見る</button>`}</div>`),
       d ? `<div class="box"><h3>確認・提出する書類 ${d}件</h3><button class="wide" data-go="docs">書類を開く</button></div>` : "",
     ].join("");
-    return `<h1>${todo ? "お願いしたいこと" : "いま出すものはありません"}</h1>${todo}<p class="sub">相談や急ぎの連絡は、LINEのトーク画面からメッセージを送ってください。</p>`;
+    return `<h1>${todo ? "お願いしたいこと" : "いま出すものはありません"}</h1>${todo}<div class="box"><h3>営業後の報告</h3>${H.reports.some((r) => r.report_on === H.today) ? '<p><span class="tag t-ok">今日の分は送りました</span></p>' : ""}<button class="wide" data-go="report">写真で報告する</button></div><p class="sub">相談や急ぎの連絡は、LINEのトーク画面からメッセージを送ってください。</p>`;
   },
   shift() {
     if (!H.periods.length) return `<h1>シフト希望</h1><p>受付中の月はありません。受付が始まるとお知らせが届きます。</p>`;
@@ -145,12 +146,20 @@ ${d.way === "give" && d.status !== "done" ? `<button class="main" data-do="ack" 
 ${d.way === "upload" && d.status !== "done" ? `<label class="file">${d.status === "submitted" ? "撮り直して出す" : "写真を選んで出す"}<input type="file" accept="image/jpeg,image/png,application/pdf" data-up="${d.id}"></label>` : ""}
 ${d.way === "post" && d.status === "waiting" ? `<p>お渡しした返信用封筒で原本を送ってください。写真では受け取りません。</p><button class="main" data-do="posted" data-id="${d.id}">封筒で送りました</button>` : ""}</div>`).join("") || `<p>いま確認する書類はありません。</p>`);
   },
+  report() {
+    return `<h1>営業後の報告</h1><p>入客表・予約表・金庫管理表の写真を選んで送ってください。まとめて選べます。</p><form class="box" id="fr"><label><span>営業日</span><input type="date" name="report_on" value="${H.today}" max="${H.today}" required></label>
+<label class="file">写真を選ぶ・撮る<input type="file" id="rp" accept="image/*" multiple></label><div class="thumbs" id="th"></div><p></p><label><span>連絡（なくても可）</span><textarea name="note" maxlength="1000" placeholder="開封した商品、足りない材料など"></textarea></label><button class="main" disabled>写真を選ぶと送れます</button></form>
+<h2>送った報告</h2>${H.reports.map((r) => `<div class="box"><div class="head"><h3>${md(r.report_on)}</h3><span class="tag t-ok">写真${r.n}枚</span></div><p class="sub">${ts(r.sent_at)}に送信</p>${r.note ? `<p class="pre">${esc(r.note)}</p>` : ""}</div>`).join("") || "<p>まだありません。</p>"}`;
+  },
   sign() {
     const x = R.renewals.find((r) => r.id === cur.id);
     return `<h1>契約更新書</h1><p>最後まで読んでから、下に署名してください。</p>${Renew.doc(x.body)}<div class="box">${Renew.padHtml("お名前（フルネーム）を指で書いてください")}<p class="sub">今日の日付が一緒に記録されます。</p><button class="main" data-do="rsign">この内容に合意して送る</button></div>
 <div class="box"><h3>気になる点があるとき</h3><p>署名の前に相談できます。相談しても不利になることはありません。</p><button class="wide" data-do="rtalk">署名せずに相談する</button></div><button class="wide" data-go="docs">戻る</button>`;
   },
   // ── 店側 ──
+  a_report() {
+    return `<h1>営業後の報告</h1>${A.reports.map((r) => `<div class="box"><div class="head"><h3>${md(r.report_on)}</h3>${r.seen_at ? `<span class="tag t-no">確認済み</span>` : `<span class="tag t-ng">未確認</span>`}</div><p class="sub">${esc(nameOf(r.member_id))}さん　${ts(r.sent_at)}　写真${r.n}枚</p>${r.note ? `<p class="pre">${esc(r.note)}</p>` : ""}<div class="photos"></div><div class="row fit"><button data-do="ropen" data-id="${r.id}">写真を見る</button><button data-do="rdel" data-id="${r.id}">削除</button></div></div>`).join("") || "<p>まだ届いていません。</p>"}`;
+  },
   a_sign() {
     const n = nameOf(cur.member_id);
     return `<h1>${esc(n)}さんの契約更新書</h1><p>${cur.way === "screen" ? "この内容がスタッフの画面に出ます。" : `${esc(n)}さんはLINEでの受け取りを希望していないので、紙で渡します。送ったあとにPDFを印刷してください。`}今の契約と違う点がないか確かめてください。</p>${Renew.doc(cur.body)}<div class="box">${Renew.padHtml("会社の代表として署名してください")}<label class="chk"><input type="checkbox" id="rn" checked>LINEで知らせる</label><p></p><button class="main" data-do="rsend">署名して送る</button></div><button class="wide" data-go="a_docs">やめる</button>`;
@@ -162,8 +171,9 @@ ${d.way === "post" && d.status === "waiting" ? `<p>お渡しした返信用封�
 ${pend.map((m) => `<div class="box"><h3>登録の申請</h3><p>${esc(m.name)}さん（${ts(m.created_at)}）</p><div class="row"><button data-do="member" data-id="${m.id}" data-s="active" data-n="1">承認する</button><button data-do="member" data-id="${m.id}" data-s="stopped">断る</button></div></div>`).join("")}
 ${p ? `<div class="box"><h3>${mon(p.month)}のシフト希望</h3><p>締切：${md(p.deadline)}</p>${!staff.length ? "<p>承認済みのスタッフがいません。</p>" : miss.length ? `<p><b>未提出 ${miss.length}人</b>：${miss.map((s) => esc(s.name)).join("、")}</p><button class="main" data-do="remind" data-m="${p.month}" data-c="${miss.length}">未提出の人に催促を送る</button>` : `<p><span class="tag t-ok">全員提出済み</span></p>`}<p></p><button class="wide" data-go="a_shift">提出された希望を見る</button></div>` : `<div class="box"><h3>シフト希望の受付</h3><p>受付中の月はありません。</p><button class="main" data-go="a_shift">受付を始める</button></div>`}
 ${soon().map((c) => `<div class="box"><h3>${esc(nameOf(c.id))}さんの契約更新</h3><p>${ymd(c.contract_end)}に終わります（${c.days_left < 0 ? "<b>期限を過ぎています</b>" : `あと${c.days_left}日`}）。${c.days_left <= 30 ? "更新しない場合の30日前の連絡期限も過ぎています。" : ""}</p><button class="main" data-go="a_docs">更新書を作る</button></div>`).join("")}
+<div class="box"><h3>今日の営業報告</h3><p>${A.reports.some((r) => r.report_on === A.today) ? '<span class="tag t-ok">届いています</span>' : "まだ届いていません"}</p><button class="wide" data-go="a_report">報告を見る${newReports().length ? `（未確認${newReports().length}件）` : ""}</button></div>
 <div class="box"><h3>確認待ちの書類 ${dn}件</h3><button class="wide" data-go="a_docs">書類を見る</button></div>
-<h2>スタッフ</h2>${A.members.filter((m) => m.status !== "pending").map((m) => `<div class="box"><div class="head"><h3>${esc(m.name)}</h3><span class="tag ${m.status === "active" ? "t-ok" : "t-no"}">${m.role === "admin" ? "管理者" : m.status === "active" ? "利用中" : "停止中"}</span></div>${m.role === "admin" ? "" : `<p class="sub">契約書の受け取り：${m.e_delivery === "yes" ? "LINE" : m.e_delivery === "no" ? "紙" : "未回答"}</p><button data-do="member" data-id="${m.id}" data-s="${m.status === "active" ? "stopped" : "active"}">${m.status === "active" ? "利用を止める" : "再開する"}</button>`}</div>`).join("")}`;
+<h2>スタッフ</h2>${A.members.filter((m) => m.status !== "pending").map((m) => `<div class="box"><div class="head"><h3>${esc(m.name)}</h3><span class="tag ${m.status === "active" ? "t-ok" : "t-no"}">${m.role === "admin" ? "管理者" : m.status === "active" ? "利用中" : "停止中"}</span></div>${m.role === "admin" ? "" : `<p class="sub">契約書の受け取り：${m.e_delivery === "yes" ? "LINE" : m.e_delivery === "no" ? "紙" : "未回答"}</p><button data-do="member" data-id="${m.id}" data-s="${m.status === "active" ? "stopped" : "active"}">${m.status === "active" ? "利用を止める" : "再開する"}</button>`}</div>`).join("")}<button class="wide" data-go="a_set">LINEの接続設定</button>`;
   },
   a_shift() {
     const p = A.periods.find((x) => x.month === draft.am) || A.periods.find((x) => x.status === "open") || A.periods[0], staff = activeStaff();
@@ -222,9 +232,42 @@ async function put(file, target) {
 const form = (id, f) => { const el = $(id); if (el) el.onsubmit = (e) => { e.preventDefault(); run(el.querySelector("button.main"), () => f(el, new FormData(el))); }; };
 const pickName = (inp, lab) => { const i = $(inp); if (i) i.onchange = () => { if (i.files[0]) $(lab).textContent = i.files[0].name; }; };
 const keep = () => { if ($("#want")) { draft.want = $("#want").value; draft.note = $("#note").value; } };
-let ink = null;
+let ink = null, shots = [];
+// 表の字が読める大きさ（長辺2400px）に縮める。位置情報などの付帯情報もここで消える
+async function shrink(f) {
+  const u = URL.createObjectURL(f);
+  try {
+    const i = await new Promise((ok, ng) => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => ng(new Error("開けない写真があります。スクリーンショットなどで選び直してください")); x.src = u; });
+    const s = Math.min(1, 2400 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(i.naturalWidth * s); c.height = Math.round(i.naturalHeight * s); c.getContext("2d").drawImage(i, 0, 0, c.width, c.height);
+    const b = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85)); c.width = 0;
+    if (!b) throw new Error("写真を読み込めませんでした。もう一度選んでください");
+    return b;
+  } finally { URL.revokeObjectURL(u); }
+}
+function drawShots() {
+  $("#th").innerHTML = shots.map((x, i) => `<figure><img src="${x.url}" alt="選んだ写真${i + 1}"><button type="button" data-do="rmshot" data-i="${i}">外す</button></figure>`).join("");
+  const b = $("#fr button.main"); b.disabled = !shots.length; b.textContent = shots.length ? `${shots.length}枚を送る` : "写真を選ぶと送れます";
+}
+const clearShots = () => { shots.forEach((x) => URL.revokeObjectURL(x.url)); shots = []; };
 const upPdf = async (id, r) => { const blob = await Renew.pdf(r); if (blob.size < 5000) throw new Error("PDFを作れませんでした"); await put(blob, await api("a_renew_upload", { id })); };
 const after = {
+  report() {
+    clearShots(); const inp = $("#rp");
+    inp.onchange = () => run(null, async () => {
+      const fs = [...inp.files]; inp.value = ""; if (!fs.length) return;
+      if (shots.length + fs.length > 10) throw new Error("写真は10枚までです");
+      toast("写真を準備しています");
+      for (const f of fs) { const blob = await shrink(f); if (!$("#th")) return; shots.push({ blob, url: URL.createObjectURL(blob) }); drawShots(); }
+      toast(`${shots.length}枚を選びました`);
+    });
+    form("#fr", async (_, d) => {
+      toast("送っています。画面を閉じないでください");
+      const list = [...shots], r = await api("report_start", { report_on: d.get("report_on"), note: d.get("note"), mimes: list.map(() => "image/jpeg") });
+      await Promise.all(list.map((x, i) => put(x.blob, { url: r.urls[i] })));
+      await api("report_done", { id: r.id }); clearShots(); await reload("報告を送りました。おつかれさまでした"); scrollTo(0, 0);
+    });
+  },
   sign() { ink = Renew.pad(app.querySelector(".pad")); },
   a_sign() { ink = Renew.pad(app.querySelector(".pad")); },
   shift() { const f = $("#tf"), t = $("#tt"); if (f) { f.onchange = () => (tFrom = f.value); t.onchange = () => (tTo = t.value); } },
@@ -259,6 +302,9 @@ const after = {
   a_set() { form("#fc", async (_, d) => { const r = await api("a_connect", { channel_id: d.get("channel_id"), channel_secret: d.get("channel_secret") }); await reload(`${r.name}とつながりました`); }); },
 };
 const acts = {
+  rmshot(d) { URL.revokeObjectURL(shots[d.i].url); shots.splice(d.i, 1); drawShots(); },
+  async ropen(d, b) { const r = await api("a_report", { id: d.id }); A.reports.find((x) => x.id === d.id).seen_at ||= new Date().toISOString(); b.closest(".box").querySelector(".photos").innerHTML = r.urls.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="報告の写真${i + 1}"></a>`).join(""); b.remove(); },
+  async rdel(d) { if (!confirm("この報告と写真を削除します。元に戻せません。よろしいですか？")) return; await api("a_report_delete", { id: d.id }); await reload("削除しました"); },
   renew(d) { cur = { view: "sign", id: d.id }; draw(); scrollTo(0, 0); },
   async rsign() { const x = R.renewals.find((r) => r.id === cur.id), png = ink(); if (!png) throw new Error("枠の中に、お名前を書いてください"); await api("r_sign", { id: x.id, hash: x.body_hash, png }); page = "docs"; cur = null; await reload("署名を送りました"); scrollTo(0, 0); },
   async rtalk() { await api("r_talk", { id: cur.id }); page = "docs"; cur = null; await reload("相談の希望を伝えました"); scrollTo(0, 0); },
@@ -291,11 +337,12 @@ const acts = {
 let D;
 function demoData() {
   const now = new Date(Date.now() + 9 * 3600e3), today = now.toISOString().slice(0, 10), nx = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)), m = nx.toISOString().slice(0, 7);
-  const dl = new Date(now.getTime() + 7 * 864e5).toISOString().slice(0, 10), t = now.toISOString();
+  const dl = new Date(now.getTime() + 7 * 864e5).toISOString().slice(0, 10), t = new Date().toISOString();
   const days = (f) => Object.fromEntries(Array.from({ length: ndays(m) }, (_, i) => [i + 1, f(i + 1, wday(m, i + 1))]));
   const me = DEMO === "admin" ? { id: "a", name: "店長", role: "admin" } : { id: "s1", name: "見本 花子", role: "staff", e_delivery: null };
   const doc = (id, mid, title, way, status, o = {}) => ({ id, member_id: mid, title, way, status, note: "", due_on: null, file_name: null, is_contract: false, ...o });
-  return { me, today, m,
+  const pic = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#eee7e3"/><text x="300" y="210" font-size="34" text-anchor="middle" fill="#6b5a50">入客表の写真（見本）</text></svg>');
+  return { me, today, m, pic, reports: DEMO === "admin" ? [{ id: "p1", member_id: "s2", report_on: today, note: "カラー剤を1本開封しました。", n: 2, sent_at: t, seen_at: null }] : [],
     members: [{ id: "a", name: "店長", role: "admin", status: "active" }, { id: "s1", name: "見本 花子", role: "staff", status: "active", e_delivery: "yes" }, { id: "s2", name: "見本 桜", role: "staff", status: "active", e_delivery: "no" }, { id: "s3", name: "見本 梅子", role: "staff", status: "active", e_delivery: null }, { id: "s4", name: "見本 椿", role: "staff", status: "pending", created_at: t }],
     periods: [{ month: m, deadline: dl, note: "土日に出られる日を教えてください。", status: "open" }],
     wishes: [{ member_id: "s2", month: m, days: days((d, w) => w === 1 || w === 2 ? { k: "off" } : { k: "ok" }), want_days: 12, note: "15日は子どもの行事があります。", submitted_at: t }, { member_id: "s3", month: m, days: days((d, w) => w === 0 ? { k: "off" } : d % 5 === 0 ? { k: "time", from: "10:00", to: "15:00" } : { k: "ok" }), want_days: 8, note: "", submitted_at: t }],
@@ -315,7 +362,7 @@ async function demoApi(a, b) {
   D ||= demoData(); if (!D.ren) demoRenew();
   const ren = D.ren.find((r) => r.id === b.id); const me = D.me.id, now = new Date().toISOString(), doc = D.docs.find((d) => d.id === b.id);
   switch (a) {
-    case "home": return { me: D.me, today: D.today, periods: D.periods.map((p) => { const w = D.wishes.find((x) => x.member_id === me && x.month === p.month); return { ...p, days: w?.days, want_days: w?.want_days, wish_note: w?.note, submitted_at: w?.submitted_at }; }), notices: D.notices.filter((n) => n.targets.some((t) => t.member_id === me)).map((n) => ({ ...n, read_at: n.targets.find((t) => t.member_id === me).read ? now : null })), docs: D.docs.filter((d) => d.member_id === me) };
+    case "home": return { me: D.me, today: D.today, periods: D.periods.map((p) => { const w = D.wishes.find((x) => x.member_id === me && x.month === p.month); return { ...p, days: w?.days, want_days: w?.want_days, wish_note: w?.note, submitted_at: w?.submitted_at }; }), notices: D.notices.filter((n) => n.targets.some((t) => t.member_id === me)).map((n) => ({ ...n, read_at: n.targets.find((t) => t.member_id === me).read ? now : null })), docs: D.docs.filter((d) => d.member_id === me), reports: D.reports.filter((r) => r.member_id === me) };
     case "r_home": return { renewals: D.ren.filter((r) => r.member_id === me) };
     case "a_r_home": return structuredClone({ renewals: D.ren, contracts: D.con });
     case "r_sign": case "r_photo_done": Object.assign(ren, { status: "signed", method: b.png ? "screen" : "paper", member_sign: b.png, signed_at: now }); break;
@@ -324,7 +371,7 @@ async function demoApi(a, b) {
     case "a_renew_draft": return { id: "r" + Date.now(), hash: "sample000000", way: "screen", body: { ...D.body, rows: D.body.rows.map(([k, v]) => [k, k === "氏名" ? nameOf(b.member_id) + " 様" : k === "時給" ? `平日 ${(+b.wage_weekday).toLocaleString()}円／土曜・日曜・祝日 ${(+b.wage_holiday).toLocaleString()}円` : v]) } };
     case "a_renew_send": D.ren.push({ ...D.ren[0], id: b.id, member_id: cur.member_id, status: "waiting", company_sign: b.png }); return { sent: b.notify ? 1 : 0 };
     case "a_renew_cancel": D.ren = D.ren.filter((r) => r !== ren); break;
-    case "a_home": return structuredClone({ today: D.today, members: D.members, periods: D.periods, wishes: D.wishes, notices: D.notices, docs: D.docs, line: { connected: true, name: "見本アカウント", basic_id: "@sample", left: 186 } });
+    case "a_home": return structuredClone({ today: D.today, members: D.members, periods: D.periods, wishes: D.wishes, notices: D.notices, docs: D.docs, reports: D.reports, line: { connected: true, name: "見本アカウント", basic_id: "@sample", left: 186 } });
     case "shift_submit": D.wishes = D.wishes.filter((w) => w.member_id !== me); D.wishes.push({ member_id: me, month: b.month, days: b.days, want_days: b.want_days || null, note: b.note, submitted_at: now }); break;
     case "consent": D.me.e_delivery = b.value; break;
     case "doc_ack": doc.status = "done"; break;
@@ -332,6 +379,10 @@ async function demoApi(a, b) {
     case "doc_uploaded": doc.status = "submitted"; doc.file_name = b.name; break;
     case "a_member": D.members.find((m) => m.id === b.id).status = b.status; return { sent: b.notify ? 1 : 0 };
     case "a_period": { const p = D.periods.find((x) => x.month === b.month); p ? Object.assign(p, { deadline: b.deadline, note: b.note, status: b.status }) : D.periods.unshift({ month: b.month, deadline: b.deadline, note: b.note, status: b.status }); break; }
+    case "report_start": D.tmp = { id: "p" + Date.now(), member_id: me, report_on: b.report_on, note: b.note, n: b.mimes.length, sent_at: now, seen_at: null }; return { id: D.tmp.id, urls: b.mimes };
+    case "report_done": D.reports.unshift(D.tmp); break;
+    case "a_report": D.reports.find((r) => r.id === b.id).seen_at = now; return { urls: [D.pic, D.pic] };
+    case "a_report_delete": D.reports = D.reports.filter((r) => r.id !== b.id); break;
     case "a_remind": return { sent: 1 };
     case "a_notice": D.notices.unshift({ id: "n" + Date.now(), kind: b.kind, title: b.title, body: b.body, created_at: now, targets: b.to.map((x) => ({ member_id: x, read: false })) }); return { sent: b.notify ? b.to.length : 0 };
     case "a_doc_add": D.docs.push({ ...b, id: "d" + Date.now(), status: "waiting", file_name: b.way === "give" ? b.file_name : null }); return { sent: b.notify ? 1 : 0 };

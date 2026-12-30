@@ -96,7 +96,7 @@ async function webhook(req: Request) {
       return [ev.replyToken, card(s, "スタッフ登録のお願い", "キレイ鶴見店 スタッフ専用の窓口です。\n下のボタンからお名前を登録してください。店の承認後に使えるようになります。", "名前を登録する", "")];
     }
     const t = ev.type === "message" && ev.message?.type === "text" ? ev.message.text.trim() : "";
-    const hit = ({ "シフト": ["シフト希望の提出はこちらです。", "シフト希望を出す", "shift"], "お知らせ": ["お知らせはこちらです。", "お知らせを見る", "notice"], "書類": ["書類の確認と提出はこちらです。", "書類を開く", "docs"] } as Row)[t];
+    const hit = ({ "シフト": ["シフト希望の提出はこちらです。", "シフト希望を出す", "shift"], "お知らせ": ["お知らせはこちらです。", "お知らせを見る", "notice"], "書類": ["書類の確認と提出はこちらです。", "書類を開く", "docs"], "報告": ["営業後の報告はこちらです。", "写真で報告する", "report"] } as Row)[t];
     return hit ? [ev.replyToken, card(s, hit[1], hit[0], hit[1], hit[2])] : null; // それ以外の文章は記録せず、店の人がチャットで返す
   }).filter(Boolean);
   if (replies.length && s.liff_id) {
@@ -169,15 +169,16 @@ function checkDays(month: string, days: Row) {
 }
 const actions: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
   async home(m) {
-    const [periods, notices, docs] = await Promise.all([
+    const [periods, notices, docs, reports] = await Promise.all([
       sql`select to_char(p.month,'YYYY-MM') as month, p.deadline::text, p.note, p.status, w.days, w.want_days, w.note as wish_note, w.submitted_at
         from kirei_staff.shift_periods p left join kirei_staff.shift_wishes w on w.month = p.month and w.member_id = ${m.id}
         where p.month >= date_trunc('month', now() at time zone 'Asia/Tokyo') - interval '1 month' order by p.month`,
       sql`select n.id, n.kind, n.title, n.body, n.file_name, n.created_at, t.read_at from kirei_staff.notice_targets t
         join kirei_staff.notices n on n.id = t.notice_id where t.member_id = ${m.id} order by n.created_at desc limit 50`,
       sql`select id, title, way, is_contract, status, note, due_on::text, file_name from kirei_staff.documents where member_id = ${m.id} order by created_at`,
+      sql`select id, report_on::text, note, cardinality(paths) as n, sent_at from kirei_staff.reports where member_id = ${m.id} and status = 'sent' order by sent_at desc limit 10`,
     ]);
-    return { me: { id: m.id, name: m.name, role: m.role, e_delivery: m.e_delivery }, today: todayJst(), periods, notices, docs };
+    return { me: { id: m.id, name: m.name, role: m.role, e_delivery: m.e_delivery }, today: todayJst(), periods, notices, docs, reports };
   },
   async shift_submit(m, b) {
     const month = month1(b.month);
@@ -236,6 +237,27 @@ const actions: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
     await log(m.id, "doc_ack", { id: d.id, title: d.title });
     return {};
   },
+  // 営業後の報告：写真の置き場所を用意 → 送り終わったら確定して店に知らせる
+  async report_start(m, b) {
+    if (!isDate(b.report_on) || b.report_on > todayJst()) bad("営業日を確認してください");
+    const mimes = Array.isArray(b.mimes) ? b.mimes : [];
+    if (mimes.length < 1 || mimes.length > 10) bad("写真は1〜10枚にしてください");
+    const note = text(b.note, 1000, "連絡", false);
+    const ups = await Promise.all(mimes.map((x: unknown) => uploadUrl(`reports/${b.report_on}`, x)));
+    const [r] = await sql`insert into kirei_staff.reports (member_id, report_on, note, paths) values (${m.id}, ${b.report_on}, ${note}, ${ups.map((u) => u.path)}) returning id`;
+    return { id: r.id, urls: ups.map((u) => u.url) };
+  },
+  async report_done(m, b) {
+    const [r] = isUuid(b.id) ? await sql`select id, report_on::text, paths from kirei_staff.reports where id = ${b.id} and member_id = ${m.id} and status = 'uploading'` : [];
+    if (!r) throw new Err(404, "報告が見つかりません");
+    if (!(await Promise.all(r.paths.map(exists))).every(Boolean)) bad("届いていない写真があります。もう一度送ってください");
+    await sql`update kirei_staff.reports set status = 'sent', sent_at = now() where id = ${r.id}`;
+    await log(m.id, "report", { id: r.id, n: r.paths.length });
+    const to = await sql`select line_user_id from kirei_staff.members where role = 'admin' and status = 'active' and id <> ${m.id}`;
+    const [, mm, dd] = r.report_on.split("-").map(Number);
+    await push(to.map((x: Row) => x.line_user_id), card(await settings(), "営業報告が届きました", `${mm}月${dd}日の営業報告が届きました（${m.name}さん・写真${r.paths.length}枚）。`, "報告を見る", "report"));
+    return {}; // 店への通知が送れなくても、報告は届いている
+  },
   async doc_posted(m, b) {
     const d = await myDoc(m, b.id);
     if (d.way !== "post" || d.status !== "waiting") bad("この書類は郵送の対象ではありません");
@@ -253,7 +275,7 @@ async function myDoc(m: Row, id: unknown) {
 const admin: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
   async a_home() {
     const s = await settings();
-    const [members, periods, wishes, notices, docs] = await Promise.all([
+    const [members, periods, wishes, notices, docs, reports] = await Promise.all([
       sql`select id, name, role, status, e_delivery, created_at from kirei_staff.members order by status = 'pending' desc, created_at`,
       sql`select to_char(month,'YYYY-MM') as month, deadline::text, note, status from kirei_staff.shift_periods order by month desc limit 6`,
       sql`select member_id, to_char(month,'YYYY-MM') as month, days, want_days, note, submitted_at from kirei_staff.shift_wishes
@@ -261,10 +283,11 @@ const admin: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
       sql`select n.id, n.kind, n.title, n.created_at, n.file_name, json_agg(json_build_object('member_id', t.member_id, 'read', t.read_at is not null)) as targets
         from kirei_staff.notices n join kirei_staff.notice_targets t on t.notice_id = n.id group by n.id order by n.created_at desc limit 20`,
       sql`select id, member_id, title, way, is_contract, status, due_on::text, file_name from kirei_staff.documents order by created_at`,
+      sql`select id, member_id, report_on::text, note, cardinality(paths) as n, sent_at, seen_at from kirei_staff.reports where status = 'sent' order by report_on desc, sent_at desc limit 62`,
     ]);
     let left: number | null | undefined;
     if (s.connected_at) { try { left = await quotaLeft(await botToken(s)); } catch { /* 表示しないだけ */ } }
-    return { today: todayJst(), members, periods, wishes, notices, docs, line: { connected: !!s.connected_at, name: s.bot_name, basic_id: s.basic_id, left } };
+    return { today: todayJst(), members, periods, wishes, notices, docs, reports, line: { connected: !!s.connected_at, name: s.bot_name, basic_id: s.basic_id, left } };
   },
   async a_member(m, b) {
     if (!isUuid(b.id) || !["active", "stopped"].includes(b.status)) bad("操作が正しくありません");
@@ -334,6 +357,20 @@ const admin: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
     if (!b.notify) return { sent: 0 };
     return push([t.line_user_id], card(await settings(), "書類のお願い", "書類のお知らせがあります。内容を確認してください。", "書類を開く", "docs"));
   },
+  async a_report(m, b) {
+    const [r] = isUuid(b.id) ? await sql`update kirei_staff.reports set seen_at = coalesce(seen_at, now()) where id = ${b.id} and status = 'sent' returning paths` : [];
+    if (!r) throw new Err(404, "報告が見つかりません");
+    await log(m.id, "report_view", { id: b.id });
+    return { urls: await Promise.all(r.paths.map(viewUrl)) };
+  },
+  async a_report_delete(m, b) {
+    const [r] = isUuid(b.id) ? await sql`select paths from kirei_staff.reports where id = ${b.id}` : [];
+    if (!r) throw new Err(404, "報告が見つかりません");
+    await store(`/object/${BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: r.paths }) });
+    await sql`delete from kirei_staff.reports where id = ${b.id}`;
+    await log(m.id, "report_delete", { id: b.id });
+    return {};
+  },
   async a_doc_status(m, b) {
     if (!isUuid(b.id) || !["waiting", "done"].includes(b.status)) bad("操作が正しくありません");
     const [d] = await sql`update kirei_staff.documents set status = ${b.status}, updated_at = now() where id = ${b.id} and way <> 'give' returning id`;
@@ -352,7 +389,7 @@ const admin: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
     await line(token, "/v2/bot/channel/webhook/endpoint", { endpoint: `${env("PUBLIC_SUPABASE_URL", env("SUPABASE_URL"))}/functions/v1/kirei-staff/webhook` }, "PUT");
     const menu = await line(token, "/v2/bot/richmenu", {
       size: { width: 2500, height: 843 }, selected: true, name: "kirei-staff", chatBarText: "メニュー",
-      areas: [["shift", 0, 833], ["notice", 833, 834], ["docs", 1667, 833]].map(([p, x, w]) => ({ bounds: { x, y: 0, width: w, height: 843 }, action: { type: "uri", uri: liffUrl(s, p as string) } })),
+      areas: [["shift", 0, 625], ["notice", 625, 625], ["report", 1250, 625], ["docs", 1875, 625]].map(([p, x, w]) => ({ bounds: { x, y: 0, width: w, height: 843 }, action: { type: "uri", uri: liffUrl(s, p as string) } })),
     });
     const img = await fetch(`${SITE}/staff/richmenu.png`);
     if (!img.ok) throw new Err(502, "メニュー画像を読み込めませんでした");
