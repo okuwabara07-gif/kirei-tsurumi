@@ -1,0 +1,276 @@
+(() => {
+"use strict";
+const API = "https://fmpmgilgvvfezursmyic.supabase.co/functions/v1/kirei-staff/api";
+const $ = (s) => document.querySelector(s);
+const app = $("#app"), nav = $("#nav");
+const qs = new URLSearchParams(location.search);
+const st = qs.get("liff.state"); // LIFFの1回目の読み込みでは、指定ページがここに入る
+const DEMO = qs.get("demo");
+let page = qs.get("p") || (st && new URLSearchParams(st.replace(/^[^?]*\??/, "")).get("p")) || "home";
+let token = "", H = null, A = null, draft = {}, brush = "ok", tFrom = "10:00", tTo = "15:00";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = (d) => { const [, m, x] = d.slice(0, 10).split("-").map(Number); return `${m}月${x}日（${"日月火水木金土"[new Date(d.slice(0, 10) + "T00:00:00Z").getUTCDay()]}）`; };
+const ts = (t) => new Date(t).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const mon = (m) => `${+m.slice(5)}月`;
+const ndays = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate();
+const wday = (m, d) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1, d)).getUTCDay();
+const hm = (t) => t.replace(/^0/, "").replace(":00", "時").replace(/:(\d\d)$/, "時$1分");
+let tt;
+function toast(m, err) { const t = $("#toast"); t.textContent = m; t.className = "on" + (err ? " err" : ""); clearTimeout(tt); tt = setTimeout(() => (t.className = ""), err ? 6000 : 3000); }
+
+async function api(action, body = {}) {
+  if (DEMO) return demoApi(action, body);
+  let r;
+  try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { "x-staff-session": token } : {}) }, body: JSON.stringify({ action, ...body }) }); }
+  catch { throw new Error("通信できませんでした。電波の良い場所でもう一度お試しください"); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && token) { token = ""; relogin(); }
+  if (!r.ok) throw new Error(j.error || "うまくいきませんでした");
+  return j;
+}
+// 押している間は二重に送れないようにする
+async function run(btn, f) { if (btn) { if (btn.disabled) return; btn.disabled = true; } try { await f(); } catch (e) { toast(e.message, true); } finally { if (btn) btn.disabled = false; } }
+
+// ── 起動 ─────────────────────────────
+function relogin() { try { liff.logout(); } catch {} liff.login({ redirectUri: location.origin + "/staff" }); }
+async function boot() {
+  if (DEMO) { $("#demo").hidden = false; return enter(); }
+  const c = await api("config");
+  if (!c.liff_id) { app.innerHTML = `<h1>ただいま準備中です</h1><p>LINEとつなぐと使えるようになります。</p><p><a href="?demo=1">スタッフ画面の見本</a>　<a href="?demo=admin">店側の画面の見本</a></p>`; return; }
+  await new Promise((ok, ng) => { const s = document.createElement("script"); s.src = "https://static.line-scdn.net/liff/edge/2/sdk.js"; s.onload = ok; s.onerror = () => ng(new Error("LINEにつながりませんでした。開き直してください")); document.head.append(s); });
+  await liff.init({ liffId: c.liff_id });
+  if (!liff.isLoggedIn()) return liff.login({ redirectUri: location.href });
+  const exp = liff.getDecodedIDToken()?.exp;
+  if (!exp || exp * 1000 < Date.now() + 60e3) return relogin(); // 期限切れのログインを使い回さない
+  await signin();
+}
+async function signin(name) {
+  const r = await api("login", { id_token: liff.getIDToken(), name });
+  if (r.state === "active") { token = r.token; return enter(); }
+  if (r.state === "new") {
+    app.innerHTML = `<h1>お名前を登録してください</h1><p>店が確認したあと、使えるようになります。</p><form id="reg"><label><span>お名前（フルネーム）</span><input name="name" maxlength="40" autocomplete="name" required></label><button class="main">登録する</button></form>`;
+    $("#reg").onsubmit = (e) => { e.preventDefault(); run(e.submitter, () => signin(e.target.name.value)); };
+  } else if (r.state === "pending") app.innerHTML = `<h1>店の承認を待っています</h1><p>${esc(r.name)}さんの登録を受け付けました。承認されると使えるようになります。</p>`;
+  else app.innerHTML = `<h1>現在は使えません</h1><p>店に連絡してください。</p>`;
+}
+async function enter() { await load(); if (H.me.role === "admin" && page === "home") page = "a_home"; draw(); }
+async function load() { H = await api("home"); if (H.me.role === "admin") A = await api("a_home"); $("#who").textContent = H.me.name + "さん"; }
+
+// ── 画面の切り替え ───────────────────────
+const isAdmin = () => H.me.role === "admin";
+const unread = () => H.notices.filter((n) => !n.read_at).length;
+const openPeriods = () => H.periods.filter((p) => p.status === "open");
+const todoDocs = () => H.docs.filter((d) => d.status === "waiting").length;
+function draw() {
+  const tabs = isAdmin()
+    ? [["a_home", "状況", A.members.filter((m) => m.status === "pending").length], ["a_shift", "シフト"], ["a_notice", "お知らせ"], ["a_docs", "書類", A.docs.filter((d) => d.status === "submitted").length], ["a_set", "設定"]]
+    : [["home", "ホーム"], ["shift", "シフト", openPeriods().filter((p) => !p.submitted_at).length], ["notice", "お知らせ", unread()], ["docs", "書類", todoDocs()]];
+  if (!tabs.some((t) => t[0] === page)) page = isAdmin() && tabs.some((t) => t[0] === "a_" + page) ? "a_" + page : tabs[0][0];
+  nav.hidden = false;
+  nav.innerHTML = tabs.map(([k, l, n]) => `<button data-go="${k}" ${k === page ? 'aria-current="page"' : ""}>${l}${n ? `<em>${n}</em>` : ""}</button>`).join("");
+  app.innerHTML = views[page]();
+  after[page]?.();
+}
+const go = (p) => { page = p; draw(); scrollTo(0, 0); };
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-go],[data-do]");
+  if (!b) return;
+  if (b.dataset.go) return go(b.dataset.go);
+  const f = acts[b.dataset.do];
+  if (f) run(b, () => f(b.dataset, b));
+});
+const reload = async (msg) => { await load(); draw(); if (msg) toast(msg); };
+
+const DOC = { waiting: ["未完了", "t-ng"], submitted: ["店が確認中", "t-tm"], done: ["完了", "t-ok"] };
+const WAY = { give: "店から渡す", upload: "写真で提出", post: "原本を郵送" };
+const mark = (v) => !v ? "" : v.k === "ok" ? "<i>○</i>" : v.k === "off" ? "<i>休</i>" : `<i class="s">${v.from.replace(":00", "").replace(/^0/, "")}〜<br>${v.to.replace(":00", "").replace(/^0/, "")}${v.to.endsWith(":00") ? "時" : ""}</i>`;
+
+const views = {
+  home() {
+    const ps = openPeriods().filter((p) => !p.submitted_at), n = unread(), d = todoDocs();
+    const todo = [
+      ...ps.map((p) => `<div class="box"><h3>${mon(p.month)}のシフト希望</h3><p>締切：${md(p.deadline)}</p><button class="main" data-go="shift">シフト希望を出す</button></div>`),
+      n ? `<div class="box"><h3>まだ読んでいないお知らせ ${n}件</h3><button class="wide" data-go="notice">お知らせを見る</button></div>` : "",
+      d ? `<div class="box"><h3>確認・提出する書類 ${d}件</h3><button class="wide" data-go="docs">書類を開く</button></div>` : "",
+    ].join("");
+    return `<h1>${todo ? "お願いしたいこと" : "いま出すものはありません"}</h1>${todo}<p class="sub">相談や急ぎの連絡は、LINEのトーク画面からメッセージを送ってください。</p>`;
+  },
+  shift() {
+    if (!H.periods.length) return `<h1>シフト希望</h1><p>受付中の月はありません。受付が始まるとお知らせが届きます。</p>`;
+    draft.month ||= (openPeriods().find((p) => !p.submitted_at) || openPeriods()[0] || H.periods.at(-1)).month;
+    const p = H.periods.find((x) => x.month === draft.month) || H.periods.at(-1), m = p.month, open = p.status === "open";
+    if (draft.of !== m) draft = { month: m, of: m, days: structuredClone(p.days || {}), want: p.want_days ?? "", note: p.wish_note || "" };
+    const n = ndays(m), left = Array.from({ length: n }, (_, i) => i + 1).filter((d) => !draft.days[d]).length;
+    const cells = "日月火水木金土".split("").map((w, i) => `<span class="w ${i ? (i === 6 ? "sat" : "") : "sun"}">${w}</span>`).join("") + "<span></span>".repeat(wday(m, 1)) +
+      Array.from({ length: n }, (_, i) => { const d = i + 1, v = draft.days[d], w = wday(m, d); return `<button data-do="day" data-d="${d}" class="${v?.k || ""} ${w === 0 ? "sun" : w === 6 ? "sat" : ""}" ${open ? "" : "disabled"} aria-label="${d}日 ${!v ? "未入力" : v.k === "ok" ? "出られる" : v.k === "off" ? "休み" : v.from + "から" + v.to}"><b>${d}</b>${mark(v)}</button>`; }).join("");
+    const opts = (sel) => Array.from({ length: 17 }, (_, i) => { const x = `${String(10 + (i >> 1)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`; return `<option ${x === sel ? "selected" : ""}>${x}</option>`; }).join("");
+    return `<h1>${mon(m)}のシフト希望</h1>
+${H.periods.length > 1 ? `<div class="row">${H.periods.map((x) => `<button data-do="month" data-m="${x.month}" ${x.month === m ? "disabled" : ""}>${mon(x.month)}</button>`).join("")}</div>` : ""}
+<p>${open ? `締切：<b>${md(p.deadline)}</b>` : "受付は終わりました。変更は店に連絡してください。"}</p>
+${p.submitted_at ? `<p><span class="tag t-ok">提出済み</span> ${ts(p.submitted_at)}${open ? "　締切までは直せます" : ""}</p>` : ""}${p.note ? `<p class="box pre">${esc(p.note)}</p>` : ""}
+${open ? `<div class="brush"><p class="sub">どれかを選んでから、日にちを押してください。</p><div class="row">${[["ok", "○ 出られる"], ["off", "休み"], ["time", "時間指定"]].map(([k, l]) => `<button data-do="brush" data-k="${k}" aria-pressed="${brush === k}">${l}</button>`).join("")}</div>
+${brush === "time" ? `<div class="row" style="margin-top:8px"><label><span>何時から</span><select id="tf">${opts(tFrom)}</select></label><label><span>何時まで</span><select id="tt">${opts(tTo)}</select></label></div>` : ""}</div>` : ""}
+<div class="cal">${cells}</div>
+${open ? `${left ? `<p>まだ${left}日が空いています。</p><div class="row"><button data-do="fill" data-k="ok">残りは全部○</button><button data-do="fill" data-k="off">残りは全部休み</button></div>` : ""}
+<div style="height:16px"></div><label><span>月に何日入りたいですか（なくても可）</span><input id="want" type="number" inputmode="numeric" min="0" max="31" value="${esc(draft.want)}"></label>
+<label><span>連絡（なくても可）</span><textarea id="note" maxlength="500">${esc(draft.note)}</textarea></label>
+<button class="main" data-do="submit" ${left ? "disabled" : ""}>${left ? `あと${left}日を入れると出せます` : p.submitted_at ? "直した内容で出す" : "この内容で出す"}</button>` : ""}`;
+  },
+  notice() {
+    return `<h1>お知らせ</h1>` + (H.notices.map((n) => `<details class="box" data-n="${n.id}"><summary><span>${n.read_at ? "" : '<span class="tag t-ng">未読</span> '}${n.kind === "shift" ? '<span class="tag t-ok">シフト</span> ' : ""}${esc(n.title)}</span></summary><p class="sub">${ts(n.created_at)}</p><p class="pre">${esc(n.body)}</p>${n.file_name ? `<button class="wide" data-do="open" data-a="notice_file" data-id="${n.id}">${esc(n.file_name)}を開く</button>` : ""}</details>`).join("") || `<p>まだお知らせはありません。</p>`);
+  },
+  docs() {
+    const c = H.me.e_delivery;
+    return `<h1>書類</h1><div class="box"><h3>契約書の受け取り方</h3><p>雇用契約書と労働条件通知書を、このページで受け取ることを希望しますか。希望しない場合は紙で渡します。どちらでも不利になることはなく、あとから変えられます。</p>
+${c ? `<p>いまの希望：<b>${c === "yes" ? "このページで受け取る" : "紙で受け取る"}</b></p>` : ""}<div class="row"><button data-do="consent" data-v="yes" ${c === "yes" ? "disabled" : ""}>ここで受け取る</button><button data-do="consent" data-v="no" ${c === "no" ? "disabled" : ""}>紙で受け取る</button></div></div>` +
+    (H.docs.map((d) => `<div class="box"><div class="head"><h3>${esc(d.title)}</h3><span class="tag ${DOC[d.status][1]}">${DOC[d.status][0]}</span></div>
+${d.due_on && d.status === "waiting" ? `<p>期限：${md(d.due_on)}</p>` : ""}${d.note ? `<p class="pre">${esc(d.note)}</p>` : ""}
+${d.file_name ? `<p><button class="wide" data-do="open" data-a="doc_file" data-id="${d.id}">${d.way === "give" ? "開いて読む・保存する" : "出した書類を見る"}</button></p>` : ""}
+${d.way === "give" && d.status !== "done" ? `<button class="main" data-do="ack" data-id="${d.id}">内容を確認しました</button>` : ""}
+${d.way === "upload" && d.status !== "done" ? `<label class="file">${d.status === "submitted" ? "撮り直して出す" : "写真を選んで出す"}<input type="file" accept="image/jpeg,image/png,application/pdf" data-up="${d.id}"></label>` : ""}
+${d.way === "post" && d.status === "waiting" ? `<p>お渡しした返信用封筒で原本を送ってください。写真では受け取りません。</p><button class="main" data-do="posted" data-id="${d.id}">封筒で送りました</button>` : ""}</div>`).join("") || `<p>いま確認する書類はありません。</p>`);
+  },
+  // ── 店側 ──
+  a_home() {
+    const pend = A.members.filter((m) => m.status === "pending"), staff = activeStaff(), p = A.periods.find((x) => x.status === "open");
+    const miss = p ? staff.filter((s) => !wish(s.id, p.month)) : [], dn = A.docs.filter((d) => d.status === "submitted").length;
+    return `<h1>状況</h1>${A.line.connected ? `<p class="sub">${esc(A.line.name)}${A.line.left != null ? `　今月あと${A.line.left}通送れます` : ""}</p>` : `<div class="box"><h3>LINEがまだつながっていません</h3><p>通知は送れませんが、画面は使えます。</p><button class="wide" data-go="a_set">設定を開く</button></div>`}
+${pend.map((m) => `<div class="box"><h3>登録の申請</h3><p>${esc(m.name)}さん（${ts(m.created_at)}）</p><div class="row"><button data-do="member" data-id="${m.id}" data-s="active" data-n="1">承認する</button><button data-do="member" data-id="${m.id}" data-s="stopped">断る</button></div></div>`).join("")}
+${p ? `<div class="box"><h3>${mon(p.month)}のシフト希望</h3><p>締切：${md(p.deadline)}</p>${!staff.length ? "<p>承認済みのスタッフがいません。</p>" : miss.length ? `<p><b>未提出 ${miss.length}人</b>：${miss.map((s) => esc(s.name)).join("、")}</p><button class="main" data-do="remind" data-m="${p.month}" data-c="${miss.length}">未提出の人に催促を送る</button>` : `<p><span class="tag t-ok">全員提出済み</span></p>`}<p></p><button class="wide" data-go="a_shift">提出された希望を見る</button></div>` : `<div class="box"><h3>シフト希望の受付</h3><p>受付中の月はありません。</p><button class="main" data-go="a_shift">受付を始める</button></div>`}
+<div class="box"><h3>確認待ちの書類 ${dn}件</h3><button class="wide" data-go="a_docs">書類を見る</button></div>
+<h2>スタッフ</h2>${A.members.filter((m) => m.status !== "pending").map((m) => `<div class="box"><div class="head"><h3>${esc(m.name)}</h3><span class="tag ${m.status === "active" ? "t-ok" : "t-no"}">${m.role === "admin" ? "管理者" : m.status === "active" ? "利用中" : "停止中"}</span></div>${m.role === "admin" ? "" : `<p class="sub">契約書の受け取り：${m.e_delivery === "yes" ? "LINE" : m.e_delivery === "no" ? "紙" : "未回答"}</p><button data-do="member" data-id="${m.id}" data-s="${m.status === "active" ? "stopped" : "active"}">${m.status === "active" ? "利用を止める" : "再開する"}</button>`}</div>`).join("")}`;
+  },
+  a_shift() {
+    const p = A.periods.find((x) => x.month === draft.am) || A.periods.find((x) => x.status === "open") || A.periods[0], staff = activeStaff();
+    const nx = new Date(A.today.slice(0, 7) + "-01T00:00:00Z"); nx.setUTCMonth(nx.getUTCMonth() + 1);
+    const nextM = nx.toISOString().slice(0, 7), d20 = A.today.slice(0, 7) + "-20", dl = d20 > A.today ? d20 : new Date(Date.parse(A.today) + 5 * 864e5).toISOString().slice(0, 10); // 20日を過ぎていたら5日後
+    let t = "";
+    if (p) {
+      const ds = Array.from({ length: ndays(p.month) }, (_, i) => i + 1);
+      const cell = (v) => !v ? "<td>−</td>" : v.k === "ok" ? '<td class="ok">○</td>' : v.k === "off" ? '<td class="off">休</td>' : `<td class="time">${v.from.replace(":00", "")}〜${v.to.replace(":00", "")}</td>`;
+      t = `<h2>${mon(p.month)}の希望 <span class="tag ${p.status === "open" ? "t-ok" : "t-no"}">${p.status === "open" ? "受付中" : "受付終了"}</span></h2>
+${A.periods.length > 1 ? `<p class="row">${A.periods.map((x) => `<button data-do="amonth" data-m="${x.month}" ${x.month === p.month ? "disabled" : ""}>${mon(x.month)}</button>`).join("")}</p>` : ""}
+<div class="scroll"><table><thead><tr><th>名前</th><th>希望</th>${ds.map((d) => `<th class="${["sun", "", "", "", "", "", "sat"][wday(p.month, d)]}"><b>${d}</b><br>${"日月火水木金土"[wday(p.month, d)]}</th>`).join("")}</tr></thead><tbody>${staff.map((s) => { const w = wish(s.id, p.month); return `<tr><th>${esc(s.name)}</th><td>${w ? (w.want_days ?? "−") + (w.want_days != null ? "日" : "") : "未提出"}</td>${ds.map((d) => cell(w?.days[d])).join("")}</tr>`; }).join("")}</tbody></table></div><p></p>
+${staff.filter((s) => wish(s.id, p.month)?.note).map((s) => `<div class="box"><h3>${esc(s.name)}さんの連絡</h3><p class="pre">${esc(wish(s.id, p.month).note)}</p></div>`).join("")}
+<div class="row"><button data-do="copy" data-m="${p.month}">文章でコピー</button><button data-do="period" data-m="${p.month}" data-s="${p.status === "open" ? "closed" : "open"}">${p.status === "open" ? "受付を終える" : "受付を再開"}</button></div><p class="sub">コピーした文章をClaudeに貼ると、いつものExcelのシフト案になります。</p>`;
+    }
+    return `<h1>シフト</h1>${t}<h2>受付を始める・締切を変える</h2><form class="box" id="fp"><label><span>対象の月</span><input type="month" name="month" value="${nextM}" required></label><label><span>締切日</span><input type="date" name="deadline" value="${dl}" required></label><label><span>ひとこと（なくても可）</span><input name="note" maxlength="300"></label><button class="main">この内容で受け付ける</button></form>`;
+  },
+  a_notice() {
+    const s = activeStaff();
+    return `<h1>お知らせを送る</h1><form class="box" id="fn"><label><span>種類</span><select name="kind"><option value="notice">お知らせ</option><option value="shift">確定シフト</option></select></label><label><span>件名（LINEに出ます）</span><input name="title" maxlength="60" required></label><label><span>本文（ログインした人だけが読めます）</span><textarea name="body" maxlength="2000"></textarea></label>
+<label class="file"><span id="fnn">写真かPDFを付ける</span><input type="file" name="file" accept="image/jpeg,image/png,application/pdf"></label><h3>送る相手</h3>${s.map((m) => `<label class="chk"><input type="checkbox" name="to" value="${m.id}" checked>${esc(m.name)}さん</label>`).join("") || "<p>承認済みのスタッフがいません。</p>"}
+<label class="chk"><input type="checkbox" name="notify" checked>LINEで知らせる（人数分の通数を使います）</label><p></p><button class="main" ${s.length ? "" : "disabled"}>送る</button></form>
+<h2>送ったお知らせ</h2>${A.notices.map((n) => { const un = n.targets.filter((t) => !t.read); return `<div class="box"><h3>${esc(n.title)}</h3><p class="sub">${ts(n.created_at)}</p><p>${un.length ? `<b>未読 ${un.length}人</b>：${un.map((t) => esc(nameOf(t.member_id))).join("、")}` : '<span class="tag t-ok">全員が読みました</span>'}</p></div>`; }).join("") || "<p>まだありません。</p>"}`;
+  },
+  a_docs() {
+    const s = activeStaff();
+    return `<h1>書類</h1>${s.map((m) => { const ds = A.docs.filter((d) => d.member_id === m.id); return `<div class="box"><h3>${esc(m.name)}さん</h3><p class="sub">契約書の受け取り：${m.e_delivery === "yes" ? "LINEを希望" : m.e_delivery === "no" ? "紙を希望" : "未回答"}</p>${ds.map((d) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="head"><b>${esc(d.title)}</b><span class="tag ${DOC[d.status][1]}">${d.status === "submitted" ? "確認待ち" : DOC[d.status][0]}</span></div><p class="sub">${WAY[d.way]}${d.due_on ? `　期限 ${md(d.due_on)}` : ""}</p><div class="row fit">${d.file_name ? `<button data-do="open" data-a="doc_file" data-id="${d.id}">開く</button>` : ""}${d.way !== "give" && d.status !== "done" ? `<button data-do="docst" data-id="${d.id}" data-s="done">受け取り済みにする</button>` : ""}${d.way !== "give" && d.status !== "waiting" ? `<button data-do="docst" data-id="${d.id}" data-s="waiting">出し直しを頼む</button>` : ""}</div></div>`).join("") || "<p>書類はまだありません。</p>"}</div>`; }).join("") || "<p>承認済みのスタッフがいません。</p>"}
+<h2>書類を追加する</h2><form class="box" id="fd"><label><span>スタッフ</span><select name="member_id">${s.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label><label><span>書類名</span><input name="title" list="dl" maxlength="60" required><datalist id="dl"><option>雇用契約書<option>美容師免許証のコピー<option>履歴書（写真付き）<option>医師の診断書<option>誓約書</datalist></label>
+<label><span>受け渡し</span><select name="way"><option value="give">店から渡す（ファイルを送る）</option><option value="upload">写真で出してもらう</option><option value="post">原本を郵送してもらう</option></select></label><p class="sub">マイナンバーと診断書は、写真では集めず郵送にします。</p>
+<div id="gv"><label class="file"><span id="fdn">渡すファイルを選ぶ</span><input type="file" name="file" accept="image/jpeg,image/png,application/pdf"></label><label class="chk"><input type="checkbox" name="is_contract">契約書・労働条件通知書である</label></div>
+<label><span>期限（なくても可）</span><input type="date" name="due_on"></label><label><span>説明（なくても可）</span><input name="note" maxlength="300"></label><label class="chk"><input type="checkbox" name="notify" checked>LINEで知らせる</label><p></p><button class="main" ${s.length ? "" : "disabled"}>追加する</button></form>`;
+  },
+  a_set() {
+    return `<h1>設定</h1><div class="box"><h3>LINE公式アカウント</h3>${A.line.connected ? `<p><span class="tag t-ok">つながっています</span> ${esc(A.line.name)}（${esc(A.line.basic_id)}）</p>` : `<p><span class="tag t-ng">未接続</span></p>`}<p>LINE Developersの「チャネル基本設定」にある2つを貼ってください。受信の設定とメニューの登録まで自動で終わります。</p>
+<form id="fc" autocomplete="off"><label><span>チャネルID</span><input name="channel_id" inputmode="numeric" required></label><label><span>チャネルシークレット</span><input name="channel_secret" type="password" autocomplete="new-password" required></label><button class="main">${A.line.connected ? "つなぎ直す" : "つなぐ"}</button></form></div>`;
+  },
+};
+const activeStaff = () => A.members.filter((m) => m.status === "active" && m.role === "staff");
+const wish = (id, m) => A.wishes.find((w) => w.member_id === id && w.month === m);
+const nameOf = (id) => A.members.find((m) => m.id === id)?.name || "";
+const sentMsg = (r, base) => r.reason ? toast(`${base}。LINEの通知は送れませんでした：${r.reason}`, true) : toast(r.sent ? `${base}（LINE ${r.sent}通）` : base);
+async function put(file, target) {
+  if (file.size > 10 * 1024 * 1024) throw new Error("ファイルが大きすぎます。10MBまでにしてください");
+  if (!DEMO) { const r = await fetch(target.url, { method: "PUT", headers: { "Content-Type": file.type }, body: file }); if (!r.ok) throw new Error("ファイルを送れませんでした。もう一度お試しください"); }
+}
+const form = (id, f) => { const el = $(id); if (el) el.onsubmit = (e) => { e.preventDefault(); run(el.querySelector("button.main"), () => f(el, new FormData(el))); }; };
+const pickName = (inp, lab) => { const i = $(inp); if (i) i.onchange = () => { if (i.files[0]) $(lab).textContent = i.files[0].name; }; };
+const keep = () => { if ($("#want")) { draft.want = $("#want").value; draft.note = $("#note").value; } };
+const after = {
+  shift() { const f = $("#tf"), t = $("#tt"); if (f) { f.onchange = () => (tFrom = f.value); t.onchange = () => (tTo = t.value); } },
+  notice() { app.querySelectorAll("details[data-n]").forEach((d) => (d.ontoggle = () => { const n = H.notices.find((x) => x.id === d.dataset.n); if (d.open && !n.read_at) { n.read_at = new Date().toISOString(); api("notice_read", { id: n.id }).catch(() => (n.read_at = null)); } })); },
+  docs() { app.querySelectorAll("[data-up]").forEach((i) => (i.onchange = () => { const f = i.files[0]; if (!f) return; i.disabled = true; run(null, async () => { try { toast("送っています"); const u = await api("doc_upload", { id: i.dataset.up, mime: f.type }); await put(f, u); await api("doc_uploaded", { id: i.dataset.up, name: f.name }); await reload("書類を出しました"); } finally { i.disabled = false; i.value = ""; } }); })); },
+  a_shift() { form("#fp", async (_, d) => { await api("a_period", { month: d.get("month"), deadline: d.get("deadline"), note: d.get("note"), status: "open" }); draft.am = d.get("month"); await reload("受付を始めました"); }); },
+  a_notice() {
+    pickName("#fn [name=file]", "#fnn");
+    form("#fn", async (_, d) => {
+      const f = d.get("file"); let path = null;
+      if (f?.size) { const u = await api("a_upload", { for: "notice", mime: f.type }); await put(f, u); path = u.path; }
+      const r = await api("a_notice", { kind: d.get("kind"), title: d.get("title"), body: d.get("body"), to: d.getAll("to"), notify: !!d.get("notify"), path, file_name: f?.name });
+      await reload(); sentMsg(r, "お知らせを出しました");
+    });
+  },
+  a_docs() {
+    pickName("#fd [name=file]", "#fdn");
+    const w = $("#fd [name=way]"); w.onchange = () => ($("#gv").hidden = w.value !== "give");
+    form("#fd", async (_, d) => {
+      const f = d.get("file"), way = d.get("way"); let path = null;
+      if (way === "give" && f?.size) { const u = await api("a_upload", { for: "doc", mime: f.type }); await put(f, u); path = u.path; }
+      const r = await api("a_doc_add", { member_id: d.get("member_id"), title: d.get("title"), way, is_contract: way === "give" && !!d.get("is_contract"), due_on: d.get("due_on"), note: d.get("note"), notify: !!d.get("notify"), path, file_name: f?.name });
+      await reload(); sentMsg(r, "書類を追加しました");
+    });
+  },
+  a_set() { form("#fc", async (_, d) => { const r = await api("a_connect", { channel_id: d.get("channel_id"), channel_secret: d.get("channel_secret") }); await reload(`${r.name}とつながりました`); }); },
+};
+const acts = {
+  brush(d) { keep(); brush = d.k; draw(); },
+  day(d) { keep(); if (brush === "time" && tFrom >= tTo) throw new Error("終わりの時間を、始まりより後にしてください"); draft.days[d.d] = brush === "time" ? { k: "time", from: tFrom, to: tTo } : { k: brush }; draw(); },
+  fill(d) { keep(); for (let i = 1; i <= ndays(draft.of); i++) draft.days[i] ||= { k: d.k }; draw(); },
+  month(d) { draft = { month: d.m }; draw(); },
+  amonth(d) { draft.am = d.m; draw(); },
+  async submit() { keep(); const m = draft.of; await api("shift_submit", { month: m, days: draft.days, want_days: draft.want, note: draft.note }); draft = { month: m }; await reload(`${mon(m)}のシフト希望を出しました`); scrollTo(0, 0); },
+  async consent(d) { await api("consent", { value: d.v }); await reload("受け取り方を記録しました"); },
+  async ack(d) { await api("doc_ack", { id: d.id }); await reload("確認を記録しました"); },
+  async posted(d) { await api("doc_posted", { id: d.id }); await reload("店に伝えました"); },
+  async open(d) { const r = await api(d.a, { id: d.id }); if (DEMO) return toast("見本なのでファイルはありません"); if (window.liff?.isInClient()) liff.openWindow({ url: r.url, external: true }); else location.href = r.url; },
+  async member(d) { const m = A.members.find((x) => x.id === d.id); if (d.s === "stopped" && !confirm(`${m.name}さんが使えなくなります。よろしいですか？`)) return; const r = await api("a_member", { id: d.id, status: d.s, name: m.name, notify: !!d.n }); await reload(); sentMsg(r, d.s === "active" ? "使えるようにしました" : "止めました"); },
+  async remind(d) { if (!confirm(`未提出の${d.c}人にLINEを送ります。よろしいですか？`)) return; const r = await api("a_remind", { month: d.m }); if (r.sent) toast(`${r.sent}人に送りました`); else toast(r.reason || "未提出の人はいません", !!r.reason); },
+  async period(d) { const p = A.periods.find((x) => x.month === d.m); await api("a_period", { ...p, status: d.s }); await reload(d.s === "open" ? "受付を再開しました" : "受付を終えました"); },
+  async docst(d) { await api("a_doc_status", { id: d.id, status: d.s }); await reload("変更しました"); },
+  async copy(d) {
+    const g = (days, k) => Object.entries(days).filter(([, v]) => v.k === k).map(([x]) => x + "日").join("、") || "なし";
+    const t = `キレイ鶴見店 ${d.m.replace("-", "年")}月のシフト希望\n` + activeStaff().map((s) => { const w = wish(s.id, d.m); return `\n■${s.name}さん\n` + (!w ? "未提出" : `休み：${g(w.days, "off")}\n時間指定：${Object.entries(w.days).filter(([, v]) => v.k === "time").map(([x, v]) => `${x}日（${hm(v.from)}〜${hm(v.to)}）`).join("、") || "なし"}\n出られる：${g(w.days, "ok")}\n希望日数：${w.want_days ?? "指定なし"}\n連絡：${w.note || "なし"}`); }).join("\n");
+    await navigator.clipboard.writeText(t); toast("コピーしました");
+  },
+};
+
+// ── 見本（架空のデータ。通信しない） ─────────────────
+let D;
+function demoData() {
+  const now = new Date(Date.now() + 9 * 3600e3), today = now.toISOString().slice(0, 10), nx = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)), m = nx.toISOString().slice(0, 7);
+  const dl = new Date(now.getTime() + 7 * 864e5).toISOString().slice(0, 10), t = now.toISOString();
+  const days = (f) => Object.fromEntries(Array.from({ length: ndays(m) }, (_, i) => [i + 1, f(i + 1, wday(m, i + 1))]));
+  const me = DEMO === "admin" ? { id: "a", name: "店長", role: "admin" } : { id: "s1", name: "見本 花子", role: "staff", e_delivery: null };
+  const doc = (id, mid, title, way, status, o = {}) => ({ id, member_id: mid, title, way, status, note: "", due_on: null, file_name: null, is_contract: false, ...o });
+  return { me, today, m,
+    members: [{ id: "a", name: "店長", role: "admin", status: "active" }, { id: "s1", name: "見本 花子", role: "staff", status: "active", e_delivery: "yes" }, { id: "s2", name: "見本 桜", role: "staff", status: "active", e_delivery: "no" }, { id: "s3", name: "見本 梅子", role: "staff", status: "active", e_delivery: null }, { id: "s4", name: "見本 椿", role: "staff", status: "pending", created_at: t }],
+    periods: [{ month: m, deadline: dl, note: "土日に出られる日を教えてください。", status: "open" }],
+    wishes: [{ member_id: "s2", month: m, days: days((d, w) => w === 1 || w === 2 ? { k: "off" } : { k: "ok" }), want_days: 12, note: "15日は子どもの行事があります。", submitted_at: t }, { member_id: "s3", month: m, days: days((d, w) => w === 0 ? { k: "off" } : d % 5 === 0 ? { k: "time", from: "10:00", to: "15:00" } : { k: "ok" }), want_days: 8, note: "", submitted_at: t }],
+    notices: [{ id: "n1", kind: "notice", title: "年始の営業について", body: "年始は5日から営業します。\n4日は店内の準備だけ行います。", created_at: t, file_name: null, targets: [{ member_id: "s1", read: false }, { member_id: "s2", read: true }, { member_id: "s3", read: true }] }, { id: "n2", kind: "shift", title: "シフトが確定しました", body: "添付の表を確認してください。", created_at: t, file_name: "シフト表.pdf", targets: [{ member_id: "s1", read: true }, { member_id: "s2", read: true }, { member_id: "s3", read: true }] }],
+    docs: [doc("d1", "s1", "雇用契約書", "give", "waiting", { file_name: "雇用契約書.pdf", is_contract: true, note: "内容を読んで、下のボタンを押してください。" }), doc("d2", "s1", "美容師免許証のコピー", "upload", "waiting", { due_on: dl }), doc("d3", "s1", "医師の診断書", "post", "waiting"), doc("d4", "s2", "美容師免許証のコピー", "upload", "submitted", { file_name: "免許証.jpg" })],
+  };
+}
+async function demoApi(a, b) {
+  D ||= demoData(); const me = D.me.id, now = new Date().toISOString(), doc = D.docs.find((d) => d.id === b.id);
+  switch (a) {
+    case "home": return { me: D.me, today: D.today, periods: D.periods.map((p) => { const w = D.wishes.find((x) => x.member_id === me && x.month === p.month); return { ...p, days: w?.days, want_days: w?.want_days, wish_note: w?.note, submitted_at: w?.submitted_at }; }), notices: D.notices.filter((n) => n.targets.some((t) => t.member_id === me)).map((n) => ({ ...n, read_at: n.targets.find((t) => t.member_id === me).read ? now : null })), docs: D.docs.filter((d) => d.member_id === me) };
+    case "a_home": return structuredClone({ today: D.today, members: D.members, periods: D.periods, wishes: D.wishes, notices: D.notices, docs: D.docs, line: { connected: true, name: "見本アカウント", basic_id: "@sample", left: 186 } });
+    case "shift_submit": D.wishes = D.wishes.filter((w) => w.member_id !== me); D.wishes.push({ member_id: me, month: b.month, days: b.days, want_days: b.want_days || null, note: b.note, submitted_at: now }); break;
+    case "consent": D.me.e_delivery = b.value; break;
+    case "doc_ack": doc.status = "done"; break;
+    case "doc_posted": doc.status = "submitted"; break;
+    case "doc_uploaded": doc.status = "submitted"; doc.file_name = b.name; break;
+    case "a_member": D.members.find((m) => m.id === b.id).status = b.status; return { sent: b.notify ? 1 : 0 };
+    case "a_period": { const p = D.periods.find((x) => x.month === b.month); p ? Object.assign(p, { deadline: b.deadline, note: b.note, status: b.status }) : D.periods.unshift({ month: b.month, deadline: b.deadline, note: b.note, status: b.status }); break; }
+    case "a_remind": return { sent: 1 };
+    case "a_notice": D.notices.unshift({ id: "n" + Date.now(), kind: b.kind, title: b.title, body: b.body, created_at: now, targets: b.to.map((x) => ({ member_id: x, read: false })) }); return { sent: b.notify ? b.to.length : 0 };
+    case "a_doc_add": D.docs.push({ ...b, id: "d" + Date.now(), status: "waiting", file_name: b.way === "give" ? b.file_name : null }); return { sent: b.notify ? 1 : 0 };
+    case "a_doc_status": doc.status = b.status; break;
+    case "a_connect": return { name: "見本アカウント" };
+  }
+  return {};
+}
+boot().catch((e) => { app.innerHTML = `<h1>開けませんでした</h1><p>${esc(e.message)}</p><button class="main" onclick="location.reload()">もう一度開く</button>`; });
+})();
