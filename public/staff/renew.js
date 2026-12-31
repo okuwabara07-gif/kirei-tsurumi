@@ -34,7 +34,7 @@ window.Renew = (() => {
     for (const [k, v] of r.body.rows) {
       font(22, 1); const a = wrap(k, K - 28); font(22); const b = wrap(v, W - M * 2 - K - 32), h = Math.max(a.length, b.length) * 32 + 18;
       if (y + h > H - M - 30) { page(); }
-      x.strokeStyle = "#888"; x.strokeRect(M, y, W - M * 2, h); x.fillStyle = "#f3efed"; x.fillRect(M + 1, y + 1, K - 1, h - 2); x.fillStyle = "#111";
+      x.strokeStyle = "#888"; x.strokeRect(M, y, W - M * 2, h); x.fillStyle = "#f0f0f0"; x.fillRect(M + 1, y + 1, K - 1, h - 2); x.fillStyle = "#111";
       font(22, 1); a.forEach((l, i) => x.fillText(l, M + 14, y + 12 + i * 32)); font(22); b.forEach((l, i) => x.fillText(l, M + K + 16, y + 12 + i * 32)); y += h;
     }
     if (y + 400 > H - M) page(); y += 34;
