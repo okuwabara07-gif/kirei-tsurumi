@@ -14,7 +14,16 @@ const nextConfig: NextConfig = {
       { key: 'Referrer-Policy', value: 'no-referrer' },
       { key: 'Cache-Control', value: 'no-cache' },
     ];
-    return ['/staff', '/staff.html', '/staff/:path*'].map((source) => ({ source, headers: staff }));
+    const common = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+    ];
+    return [
+      { source: '/:path*', headers: common },
+      ...['/staff', '/staff.html', '/staff/:path*'].map((source) => ({ source, headers: staff })),
+    ];
   },
   // 未公開だったAI下書き記事を統合・削除した際の旧スラッグ（念のため301）
   async redirects() {

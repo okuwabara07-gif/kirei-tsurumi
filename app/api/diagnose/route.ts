@@ -1,14 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { QUESTIONS } from "@/lib/diagnosis-questions";
+import { allowRequest } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 const BANNED = ["絶対", "No.1", "日本一", "治る", "最高", "保証", "効果", "確実"];
 
 export async function POST(req: NextRequest) {
+  if (!allowRequest(req, "diagnose", 10, 600_000)) {
+    return NextResponse.json({ error: "しばらく待ってから、もう一度お試しください。" }, { status: 429 });
+  }
   const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return NextResponse.json({ error: "no key" }, { status: 500 });
+  if (!key) return NextResponse.json({ error: "診断の準備中です。時間をおいてお試しください。" }, { status: 500 });
 
-  const a = await req.json();
+  // 画面の選択肢にある答えだけを受け付ける（自由な文章をAIに渡さない）
+  const a = await req.json().catch(() => null);
+  if (!a || !QUESTIONS.every((q) => q.options.includes(a[q.key]))) {
+    return NextResponse.json({ error: "もう一度、最初から選び直してください。" }, { status: 400 });
+  }
 
   const prompt = `あなたは白髪染め専門サロン「キレイ鶴見店」のスタイリストです。診断入力に基づき白髪ケアの方向性をやさしく提案。断定・効能保証はしない。
 入力: 白髪量=${a.amount} 明るさ=${a.brightness} なりたい印象=${a.impression} 髪質=${a.hairType} 悩み=${a.concern}
@@ -29,14 +38,10 @@ JSONのみ出力: {"summary":"...","colorDirection":"...","howTo":"...","frequen
     }),
   });
 
-  // 上流エラーをそのまま surfaceする
+  // 詳しい理由は記録だけに残し、画面には出さない
   if (!r.ok) {
-    const errData = await r.json();
-    console.error("[diagnose] Anthropic API error:", errData);
-    return NextResponse.json(
-      { error: errData.error?.message || "Anthropic API error" },
-      { status: r.status }
-    );
+    console.error("[diagnose] Anthropic API error:", r.status, await r.text());
+    return NextResponse.json({ error: "診断の生成に失敗しました。時間をおいてお試しください。" }, { status: 502 });
   }
 
   const data = await r.json();
