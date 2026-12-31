@@ -16,9 +16,10 @@ const SHAPE: Record<Kind, string> = {
 
 export default function ItemPhoto({ item, size = 92 }: { item: StoreItem; size?: number }) {
   const box = { flex: "none", width: size, height: size, borderRadius: 10, border: "1px solid #e6e1d6", overflow: "hidden", background: "#fff" } as const;
-  if (item.image)
+  const src = item.image ? `/shop/img/${item.id}?v=${item.image}` : item.photo ? `/shop-photos/${item.id}.jpg` : null;
+  if (src)
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={`/shop/img/${item.id}?v=${item.image}`} alt={`${item.name}の写真`} width={size} height={size} loading="lazy" style={{ ...box, objectFit: "cover", display: "block" }} />;
+    return <img src={src} alt={`${item.name}の写真`} width={size} height={size} loading="lazy" style={{ ...box, objectFit: "cover", display: "block" }} />;
   return (
     <span role="img" aria-label="写真準備中" style={{ ...box, background: "#FBF8F1", display: "grid", placeItems: "center", alignContent: "center" }}>
       <svg viewBox="0 0 64 72" width={size * 0.56} height={size * 0.62} fill="none" stroke="#9C7E5C" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden><path d={SHAPE[item.kind]} /></svg>

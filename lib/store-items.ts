@@ -42,7 +42,7 @@ export type StoreItem = {
   id: string; section: string; maker: string; name: string; volume: string; price: number;
   priceKind: "shop" | "msrp" | "ref"; target: string; point: string; worries: string[];
   quasiDrug: boolean; inUse: boolean; stock: "store" | "order"; discount: boolean;
-  kind: Kind; finish: string[]; weight: number | null; soft: number | null; image: number | null;
+  kind: Kind; finish: string[]; weight: number | null; soft: number | null; image: number | null; photo: boolean;
 };
 
 export const PRICE_LABEL = { shop: "通常", msrp: "希望小売価格", ref: "参考価格" } as const;
