@@ -4,7 +4,7 @@ import matter from "gray-matter";
 const postsDir = path.join(process.cwd(), "content/blog");
 const enPostsDir = path.join(process.cwd(), "content/en/blog");
 export interface Post {
-  slug: string; title: string; date: string; description: string; category: string; content: string; supervisor?: string; draft?: boolean;
+  slug: string; title: string; date: string; description: string; category: string; content: string; supervisor?: string; draft?: boolean; source?: "db";
 }
 export function getAllPosts(): Post[] {
   if (!fs.existsSync(postsDir)) return [];

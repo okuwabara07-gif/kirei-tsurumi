@@ -1,12 +1,13 @@
 import type { MetadataRoute } from 'next'
 import { getAllPosts } from '@/lib/blog'
+import { getDbPosts } from '@/lib/db-posts'
 
 const baseUrl = 'https://kirei-tsurumi.com'
 
 export const revalidate = 3600 // Revalidate every hour for fresh DB articles
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const posts = getAllPosts()
+  const posts = [...getAllPosts(), ...(await getDbPosts())]
   const blogUrls = posts.map(post => ({
     url: `${baseUrl}/blog/${post.slug}`,
     lastModified: new Date(post.date),

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllPosts } from "@/lib/blog";
+import { getDbPosts } from "@/lib/db-posts";
 import JsonLd from "@/components/JsonLd";
 import { breadcrumbJsonLd } from "@/lib/seo";
 
@@ -23,7 +24,8 @@ interface ListItem {
 }
 
 export default async function BlogPage() {
-  const posts = getAllPosts();
+  const files = getAllPosts();
+  const posts = [...files, ...(await getDbPosts()).filter(d => !files.some(f => f.slug === d.slug))];
 
   const items: ListItem[] = [
     ...posts.map(p => ({

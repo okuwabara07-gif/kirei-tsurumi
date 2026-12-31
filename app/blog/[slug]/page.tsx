@@ -1,4 +1,5 @@
 import { getPostBySlug, getAllPosts } from "@/lib/blog";
+import { getDbPosts } from "@/lib/db-posts";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -6,13 +7,17 @@ import JsonLd from "@/components/JsonLd";
 import { breadcrumbJsonLd } from "@/lib/seo";
 import { SALON, SITE_URL } from "@/lib/salon";
 
+export const revalidate = 600;
+
+const findPost = async (slug: string) => getPostBySlug(slug) ?? (await getDbPosts()).find(p => p.slug === slug) ?? null;
+
 export async function generateStaticParams() {
   return getAllPosts().map(p => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const post = getPostBySlug(slug);
+  const post = await findPost(slug);
   if (!post) return {};
   const url = `${SITE_URL}/blog/${slug}`;
   return {
@@ -25,7 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function PostPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const post = getPostBySlug(slug);
+  const post = await findPost(slug);
   if (!post) notFound();
   const allPosts = getAllPosts().filter(p => p.slug !== slug);
   const sameCat = allPosts.filter(p => p.category === post.category);
@@ -39,7 +44,7 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
     datePublished: post.date,
     dateModified: post.date,
     mainEntityOfPage: url,
-    author: { "@type": "Organization", name: `${SALON.name} カラーリスト`, url: `${SITE_URL}/about` },
+    author: { "@type": "Organization", name: post.source === "db" ? SALON.name : `${SALON.name} カラーリスト`, url: `${SITE_URL}/about` },
     publisher: { "@id": `${SITE_URL}/#salon` },
   };
 
@@ -56,12 +61,12 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
         <p style={{ fontSize:"0.75rem", color:"#aaa" }}>公開日：<time dateTime={post.date}>{post.date}</time></p>
       </div>
 
-      <div style={{ background:"#f7f5f2", borderRadius:"4px", padding:"1.25rem 1.5rem", marginBottom:"2.5rem", borderLeft:"3px solid #111" }}>
+      {post.source !== "db" && <div style={{ background:"#f7f5f2", borderRadius:"4px", padding:"1.25rem 1.5rem", marginBottom:"2.5rem", borderLeft:"3px solid #111" }}>
         <p style={{ fontSize:"0.8rem", color:"#555", lineHeight:1.9 }}>
           <span style={{ fontWeight:700, color:"#111" }}>監修：</span>キレイ鶴見店 カラーリスト<br />
           10年以上のキャリアを持つカラーの専門家。オーガニックカラーを中心に、頭皮と髪の健康を守りながら美しい髪色を提案することをモットーとしています。
         </p>
-      </div>
+      </div>}
 
       <div style={{ lineHeight:2.1, fontSize:"0.95rem", color:"#222" }}
         className="prose-content">
