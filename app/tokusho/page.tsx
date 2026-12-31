@@ -11,7 +11,7 @@ const rows: [string, string][] = [
   ["販売業者", "AOKAE合同会社"],
   ["運営責任者", "代表社員"],
   ["店舗名", "キレイ鶴見店"],
-  ["所在地", "〒230-0051 東京都鶴見中央（詳細はご予約時に案内）"],
+  ["所在地", "〒230-0051 神奈川県横浜市鶴見区鶴見中央（詳細はご予約時に案内）"],
   ["電話番号", "（非公開）（受付時間：営業時間内）"],
   ["メールアドレス", "info@aokae.net"],
   ["販売URL", "https://kirei-tsurumi.com"],
@@ -43,7 +43,7 @@ export default function TokushoPage() {
         </tbody>
       </table>
       <p className="mt-10 text-xs text-gray-500 border-t border-amber-100 pt-4">
-        最終更新日：2026年4月19日
+        最終更新日：2027年1月1日
       </p>
     </main>
   );
