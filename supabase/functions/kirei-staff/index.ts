@@ -60,11 +60,12 @@ const card = (s: Row, alt: string, lead: string, label: string, page: string) =>
   contents: {
     type: "bubble",
     body: { type: "box", layout: "vertical", contents: [{ type: "text", text: lead, wrap: true, size: "md" }] },
-    footer: { type: "box", layout: "vertical", contents: [{ type: "button", style: "primary", color: "#8B5E6B", action: { type: "uri", label, uri: liffUrl(s, page) } }] },
+    footer: { type: "box", layout: "vertical", contents: [{ type: "button", style: "primary", color: "#111111", action: { type: "uri", label, uri: liffUrl(s, page) } }] },
   },
 });
 // 送れなくても本体の処理は止めず、結果だけ返す
 async function push(userIds: string[], msg: Row): Promise<{ sent: number; reason?: string }> {
+  userIds = userIds.filter(Boolean); // LINEとつながっていない人は飛ばす
   if (!userIds.length) return { sent: 0 };
   try {
     const s = await settings();
@@ -82,6 +83,15 @@ async function quotaLeft(token: string): Promise<number | null> {
   return Math.max(0, q.value - c.totalUsage);
 }
 
+// 人ごとのメニュー切り替え。失敗しても登録そのものは止めない
+async function linkMenu(ids: string[], fresh: boolean) {
+  ids = ids.filter(Boolean);
+  try {
+    const s = await settings(), id = fresh ? s.richmenu_new_id : s.richmenu_id;
+    if (ids.length && id) await line(await botToken(s), "/v2/bot/richmenu/bulk/link", { richMenuId: id, userIds: ids });
+  } catch { console.error("richmenu link failed"); }
+}
+
 async function webhook(req: Request) {
   const raw = await req.text();
   const s = await settings();
@@ -93,10 +103,10 @@ async function webhook(req: Request) {
   const replies = (JSON.parse(raw).events ?? []).map((ev: Row) => {
     if (!ev.replyToken || ev.source?.type !== "user") return null;
     if (ev.type === "follow") {
-      return [ev.replyToken, card(s, "スタッフ登録のお願い", "キレイ鶴見店 スタッフ専用の窓口です。\n下のボタンからお名前を登録してください。店の承認後に使えるようになります。", "名前を登録する", "")];
+      return [ev.replyToken, card(s, "スタッフページのご案内", "キレイ鶴見店 スタッフ専用の窓口です。\n店から届いたスタッフページのリンクを先に一度開いてから、下のボタンで開いてください。ここに通知が届くようになります。", "スタッフページを開く", "")];
     }
     const t = ev.type === "message" && ev.message?.type === "text" ? ev.message.text.trim() : "";
-    const hit = ({ "シフト": ["シフト希望の提出はこちらです。", "シフト希望を出す", "shift"], "お知らせ": ["お知らせはこちらです。", "お知らせを見る", "notice"], "書類": ["書類の確認と提出はこちらです。", "書類を開く", "docs"], "報告": ["営業後の報告はこちらです。", "写真で報告する", "report"] } as Row)[t];
+    const hit = ({ "シフト": ["シフト希望の提出はこちらです。", "シフト希望を出す", "shift"], "お知らせ": ["お知らせはこちらです。", "お知らせを見る", "notice"], "書類": ["書類の確認と提出はこちらです。", "書類を開く", "docs"], "報告": ["営業後の報告はこちらです。", "写真で報告する", "report"], "タイムカード": ["タイムカードは、月の最後の出勤日に表と裏を送ってください。", "タイムカードを送る", "card"], "準備": ["入社の準備はこちらです。", "準備を進める", "home"] } as Row)[t];
     return hit ? [ev.replyToken, card(s, hit[1], hit[0], hit[1], hit[2])] : null; // それ以外の文章は記録せず、店の人がチャットで返す
   }).filter(Boolean);
   if (replies.length && s.liff_id) {
@@ -136,7 +146,7 @@ async function login(b: Row) {
   let [m] = await sql`select id, name, role, status from kirei_staff.members where line_user_id = ${sub}`;
   if (!m) {
     if (!b.name) return { state: "new" };
-    [m] = await sql`insert into kirei_staff.members (line_user_id, name) values (${sub}, ${text(b.name, 40, "お名前")})
+    [m] = await sql`insert into kirei_staff.members (line_user_id, name, kind) values (${sub}, ${text(b.name, 40, "お名前")}, ${b.kind === "new" ? "new" : "current"})
       on conflict (line_user_id) do update set line_user_id = excluded.line_user_id returning id, name, role, status`;
     await log(m.id, "register");
   }
@@ -178,7 +188,7 @@ const actions: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
       sql`select id, title, way, is_contract, status, note, due_on::text, file_name from kirei_staff.documents where member_id = ${m.id} order by created_at`,
       sql`select id, report_on::text, note, cardinality(paths) as n, sent_at from kirei_staff.reports where member_id = ${m.id} and status = 'sent' order by sent_at desc limit 10`,
     ]);
-    return { me: { id: m.id, name: m.name, role: m.role, e_delivery: m.e_delivery }, today: todayJst(), periods, notices, docs, reports };
+    return { me: { id: m.id, name: m.name, role: m.role, kind: m.kind, e_delivery: m.e_delivery }, today: todayJst(), periods, notices, docs, reports };
   },
   async shift_submit(m, b) {
     const month = month1(b.month);
@@ -276,7 +286,7 @@ const admin: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
   async a_home() {
     const s = await settings();
     const [members, periods, wishes, notices, docs, reports] = await Promise.all([
-      sql`select id, name, role, status, e_delivery, created_at from kirei_staff.members order by status = 'pending' desc, created_at`,
+      sql`select id, name, role, status, kind, e_delivery, created_at from kirei_staff.members order by status = 'pending' desc, created_at`,
       sql`select to_char(month,'YYYY-MM') as month, deadline::text, note, status from kirei_staff.shift_periods order by month desc limit 6`,
       sql`select member_id, to_char(month,'YYYY-MM') as month, days, want_days, note, submitted_at from kirei_staff.shift_wishes
         where month >= now() - interval '7 months'`,
@@ -292,13 +302,23 @@ const admin: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
   async a_member(m, b) {
     if (!isUuid(b.id) || !["active", "stopped"].includes(b.status)) bad("操作が正しくありません");
     if (b.id === m.id) bad("自分自身は変更できません");
-    const [t] = await sql`update kirei_staff.members set status = ${b.status}, name = ${text(b.name, 40, "お名前")},
-      approved_at = case when ${b.status} = 'active' then coalesce(approved_at, now()) else approved_at end where id = ${b.id} returning line_user_id`;
+    if (b.kind !== undefined && !["new", "current"].includes(b.kind)) bad("区分が正しくありません");
+    const [t] = await sql`update kirei_staff.members set status = ${b.status}, name = ${text(b.name, 40, "お名前")}, kind = coalesce(${b.kind ?? null}, kind),
+      approved_at = case when ${b.status} = 'active' then coalesce(approved_at, now()) else approved_at end where id = ${b.id} returning line_user_id, kind`;
     if (!t) throw new Err(404, "スタッフが見つかりません");
     if (b.status === "stopped") await sql`delete from kirei_staff.sessions where member_id = ${b.id}`;
-    await log(m.id, "member_" + b.status, { id: b.id });
-    if (b.status !== "active" || !b.notify) return {};
-    return push([t.line_user_id], card(await settings(), "登録が完了しました", "登録が完了しました。シフト希望、お知らせ、書類の確認ができます。", "開く", ""));
+    await log(m.id, "member_" + b.status, { id: b.id, kind: t.kind });
+    if (b.status !== "active") return {};
+    const fresh = t.kind === "new";
+    // 新しい人には、入社までに必要な3つを最初から並べておく
+    if (fresh) await sql`insert into kirei_staff.documents (member_id, title, way, note) select ${b.id}::uuid, x.t, x.w, x.n from (values
+      ('写真付きの履歴書', 'upload', '全体が読めるように撮ってください。'), ('美容師免許証のコピー', 'upload', '文字が読めるように撮ってください。'),
+      ('医師の診断書', 'post', '感染症がないことを確認する診断書です。保健所への提出に使います。')) x(t, w, n)
+      where not exists (select 1 from kirei_staff.documents where member_id = ${b.id})`;
+    await linkMenu([t.line_user_id], fresh);
+    if (!b.notify) return {};
+    return push([t.line_user_id], fresh ? card(await settings(), "登録が完了しました", "登録が完了しました。入社までに用意していただくものを確認してください。", "準備を進める", "home")
+      : card(await settings(), "登録が完了しました", "登録が完了しました。シフト希望、写真での報告、書類の確認ができます。", "開く", ""));
   },
   async a_period(m, b) {
     const month = month1(b.month);
@@ -387,17 +407,24 @@ const admin: Record<string, (m: Row, b: Row) => Promise<unknown>> = {
     const token = await botToken({ messaging_channel_id: cid, messaging_channel_secret: sec });
     const info = await line(token, "/v2/bot/info");
     await line(token, "/v2/bot/channel/webhook/endpoint", { endpoint: `${env("PUBLIC_SUPABASE_URL", env("SUPABASE_URL"))}/functions/v1/kirei-staff/webhook` }, "PUT");
-    const menu = await line(token, "/v2/bot/richmenu", {
-      size: { width: 2500, height: 843 }, selected: true, name: "kirei-staff", chatBarText: "メニュー",
-      areas: [["shift", 0, 625], ["notice", 625, 625], ["report", 1250, 625], ["docs", 1875, 625]].map(([p, x, w]) => ({ bounds: { x, y: 0, width: w, height: 843 }, action: { type: "uri", uri: liffUrl(s, p as string) } })),
-    });
-    const img = await fetch(`${SITE}/staff/richmenu.png`);
-    if (!img.ok) throw new Err(502, "メニュー画像を読み込めませんでした");
-    const up = await fetch(`${LINE_DATA}/v2/bot/richmenu/${menu.richMenuId}/content`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/png" }, body: await img.arrayBuffer() });
-    if (!up.ok) throw new Err(502, "メニュー画像を登録できませんでした");
-    await line(token, `/v2/bot/user/all/richmenu/${menu.richMenuId}`, {});
+    // メニューは2種類。登録前と新しい人は「準備」、今いる人は「シフト・写真・お知らせ・書類」
+    const make = async (name: string, file: string, pages: string[]) => {
+      const w = Math.floor(2500 / pages.length);
+      const menu = await line(token, "/v2/bot/richmenu", {
+        size: { width: 2500, height: 843 }, selected: true, name, chatBarText: "メニュー",
+        areas: pages.map((p, i) => ({ bounds: { x: i * w, y: 0, width: w, height: 843 }, action: { type: "uri", uri: liffUrl(s, p) } })),
+      });
+      const img = await fetch(`${SITE}/staff/${file}`);
+      if (!img.ok) throw new Err(502, "メニュー画像を読み込めませんでした");
+      const up = await fetch(`${LINE_DATA}/v2/bot/richmenu/${menu.richMenuId}/content`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/png" }, body: await img.arrayBuffer() });
+      if (!up.ok) throw new Err(502, "メニュー画像を登録できませんでした");
+      return menu.richMenuId as string;
+    };
+    const cur = await make("kirei-staff", "richmenu.png", ["shift", "report", "notice", "docs"]), fresh = await make("kirei-staff-new", "richmenu-new.png", ["home", "shift", "notice"]);
+    await line(token, `/v2/bot/user/all/richmenu/${fresh}`, {});
     await sql`update kirei_staff.settings set messaging_channel_id = ${cid}, messaging_channel_secret = ${sec}, bot_user_id = ${info.userId}, bot_name = ${info.displayName},
-      basic_id = ${info.basicId}, richmenu_id = ${menu.richMenuId}, connected_at = now(), updated_at = now()`;
+      basic_id = ${info.basicId}, richmenu_id = ${cur}, richmenu_new_id = ${fresh}, connected_at = now(), updated_at = now()`;
+    await linkMenu((await sql`select line_user_id from kirei_staff.members where status = 'active' and kind = 'current' and line_user_id is not null`).map((x: Row) => x.line_user_id), false);
     await log(m.id, "connect", { bot: info.basicId });
     return { name: info.displayName };
   },
